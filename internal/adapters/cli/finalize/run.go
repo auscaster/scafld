@@ -206,6 +206,9 @@ func compose(ctx context.Context, req Request) (map[string]any, error) {
 		authority = terminal
 	}
 	if authority.Valid && authority.HasReceipt {
+		if err := verifyRecoveryContract(req.TaskID, model, hasSpec, ledger, authority.Receipt.Body); err != nil {
+			return nil, err
+		}
 		return finalizeWithArchive(ctx, root, req.TaskID, sessionStore, specStore, model, hasSpec, appfinalize.Output{
 			Verdict: review.VerdictPass,
 			Receipt: &authority.Receipt,
@@ -443,6 +446,31 @@ func deriveGateScope(ctx context.Context, diffs baseDiffPathser, model spec.Mode
 		return nil, errors.New("finalize scope is empty; provide scope_hint, a scoped spec, or a base_ref with changed paths")
 	}
 	return scope, nil
+}
+
+// Check the signed scope and the original reviewed contract independently.
+// An absent hand-authored spec may only replay its own synthetic model.
+func verifyRecoveryContract(taskID string, model spec.Model, hasSpec bool, ledger session.Session, body receipt.Body) error {
+	if body.TaskID != taskID || model.TaskID != taskID || body.SpecFingerprint != specFingerprint(model, body.Scope) {
+		return errors.New("finalization receipt does not match the current contract")
+	}
+	// Only the accepted review before the anchored receipt counts.
+	// A late review attempt cannot authorize an older publication.
+	var reviewed session.Entry
+	for _, entry := range ledger.Entries {
+		if entry.Type == session.EntryReceipt {
+			break
+		}
+		if entry.Type == "review" {
+			reviewed = entry
+		}
+	}
+	if hasSpec || reviewed.Type != "" {
+		if reviewed.Status != review.VerdictPass || reviewed.ReviewedSpec != spec.ContractDigest(model) || reviewed.Provider != body.Reviewer.Provider {
+			return errors.New("missing or changed reviewed contract before archive recovery")
+		}
+	}
+	return nil
 }
 
 func latestReviewedScope(model spec.Model, ledger session.Session) []string {

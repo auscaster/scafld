@@ -1063,3 +1063,31 @@ func TestSaveLongQuotedObservationAndAppendRound(t *testing.T) {
 		}
 	}
 }
+
+func TestArchivePreservesPhaseAndMultilineReview(t *testing.T) {
+	model := fixtureModel()
+	model.Phases[0].Objective = ""
+	source := strings.Replace(string(Render(model)), "Objective: Complete this phase.\n\n", "", 1)
+	original, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Phases[0].Status = "completed"
+	next.Status = spec.StatusCompleted
+	next.Review.Summary = "Checked the example.\n## Planning Log"
+	data, err := updateSpecMarkdown([]byte(source), original, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archived, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.ContractDigest(archived) != spec.ContractDigest(original) || archived.Review.Summary != next.Review.Summary || archived.Phases[0].Objective != "" {
+		t.Fatalf("archive changed objective %q or review %q", archived.Phases[0].Objective, archived.Review.Summary)
+	}
+}

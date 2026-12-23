@@ -1299,3 +1299,26 @@ func TestArchiveRejectsMissingOrReplacedContract(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryMatchesSpecFreeReceiptToSyntheticContract(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	ctx := context.Background()
+	req := Request{TaskID: "spec-free", Root: root}
+	store := markdown.Store{Root: root}
+	model, ok, err := loadGateModel(ctx, store, req)
+	if err != nil || ok {
+		t.Fatalf("expected synthetic model: %v", err)
+	}
+	env := validReceiptEnvelope(t, req.TaskID)
+	env.Body.SpecFingerprint = specFingerprint(model, env.Body.Scope)
+	ledger := session.New(req.TaskID, env.Body.MintedAt)
+	ledger.Entries = []session.Entry{{Type: "review", Status: "pass", Provider: env.Body.Reviewer.Provider, ReviewedSpec: spec.ContractDigest(model)}, {Type: session.EntryReceipt}}
+	if err := verifyRecoveryContract(req.TaskID, model, false, ledger, env.Body); err != nil {
+		t.Fatal(err)
+	}
+	ledger.Entries[0].ReviewedSpec = spec.ContractDigest(spec.Model{TaskID: req.TaskID, Title: "A real task"})
+	if err := verifyRecoveryContract(req.TaskID, model, false, ledger, env.Body); err == nil {
+		t.Fatal("missing required spec authorized")
+	}
+}

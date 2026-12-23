@@ -44,7 +44,9 @@ func Render(model spec.Model) []byte {
 		fmt.Fprintf(&b, "## Phase %d: %s\n\n", number, fallback(phase.Name, phase.ID))
 		fmt.Fprintf(&b, "Status: %s\n", fallback(phase.Status, "pending"))
 		fmt.Fprintf(&b, "Dependencies: %s\n\n", fallback(strings.Join(phase.Dependencies, ", "), "none"))
-		fmt.Fprintf(&b, "Objective: %s\n\n", fallback(phase.Objective, "Complete this phase."))
+		if phase.Objective != "" {
+			fmt.Fprintf(&b, "Objective: %s\n\n", fieldValue(phase.Objective))
+		}
 		fmt.Fprintf(&b, "Changes:\n")
 		renderBullets(&b, phase.Changes)
 		fmt.Fprintf(&b, "\nAcceptance:\n")
@@ -168,7 +170,7 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 		fmt.Fprintf(b, "Normalizations: %s\n", strings.Join(review.Normalizations, ", "))
 	}
 	if review.Summary != "" {
-		fmt.Fprintf(b, "Summary: %s\n", review.Summary)
+		fmt.Fprintf(b, "Summary: %s\n", fieldValue(review.Summary))
 	}
 	if len(review.AttackLog) > 0 {
 		fmt.Fprintf(b, "\nAttack log:\n")
@@ -234,7 +236,7 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 
 // A field occupies one physical line. Use the parser's existing quoted
 // value grammar for embedded breaks and values it would otherwise decode.
-func hardenValue(value string) string {
+func fieldValue(value string) string {
 	if strings.ContainsAny(value, "\r\n") || cleanSpecValue(value) != value {
 		return strconv.Quote(value)
 	}
@@ -243,26 +245,26 @@ func hardenValue(value string) string {
 
 func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 	fmt.Fprintf(b, "### %s\n\n", fallback(round.ID, "round"))
-	fmt.Fprintf(b, "Status: %s\n", hardenValue(fallback(round.Status, "in_progress")))
-	fmt.Fprintf(b, "Started: %s\n", hardenValue(fallback(round.StartedAt, "none")))
-	fmt.Fprintf(b, "Ended: %s\n", hardenValue(fallback(round.EndedAt, "none")))
+	fmt.Fprintf(b, "Status: %s\n", fieldValue(fallback(round.Status, "in_progress")))
+	fmt.Fprintf(b, "Started: %s\n", fieldValue(fallback(round.StartedAt, "none")))
+	fmt.Fprintf(b, "Ended: %s\n", fieldValue(fallback(round.EndedAt, "none")))
 	if round.SpecDigest != "" {
-		fmt.Fprintf(b, "Spec digest: %s\n", hardenValue(round.SpecDigest))
+		fmt.Fprintf(b, "Spec digest: %s\n", fieldValue(round.SpecDigest))
 	}
 	if round.Verdict != "" {
-		fmt.Fprintf(b, "Verdict: %s\n", hardenValue(round.Verdict))
+		fmt.Fprintf(b, "Verdict: %s\n", fieldValue(round.Verdict))
 	}
 	if round.Provider != "" {
-		fmt.Fprintf(b, "Provider: %s\n", hardenValue(round.Provider))
+		fmt.Fprintf(b, "Provider: %s\n", fieldValue(round.Provider))
 	}
 	if round.Model != "" {
-		fmt.Fprintf(b, "Model: %s\n", hardenValue(round.Model))
+		fmt.Fprintf(b, "Model: %s\n", fieldValue(round.Model))
 	}
 	if round.OutputFormat != "" {
-		fmt.Fprintf(b, "Output format: %s\n", hardenValue(round.OutputFormat))
+		fmt.Fprintf(b, "Output format: %s\n", fieldValue(round.OutputFormat))
 	}
 	if round.Summary != "" {
-		fmt.Fprintf(b, "Summary: %s\n", hardenValue(round.Summary))
+		fmt.Fprintf(b, "Summary: %s\n", fieldValue(round.Summary))
 	}
 	if round.DiagnosticPath != "" {
 		diagnostic := strconv.Quote(round.DiagnosticPath)
@@ -278,26 +280,26 @@ func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 		fmt.Fprintf(b, "- none\n\n")
 	} else {
 		for _, observation := range round.Observations {
-			fmt.Fprintf(b, "- %s\n", hardenValue(fallback(observation.Dimension, "observation")))
-			fmt.Fprintf(b, "  - Result: %s\n", hardenValue(observation.Result))
-			fmt.Fprintf(b, "  - Anchor: %s\n", hardenValue(observation.Anchor))
+			fmt.Fprintf(b, "- %s\n", fieldValue(fallback(observation.Dimension, "observation")))
+			fmt.Fprintf(b, "  - Result: %s\n", fieldValue(observation.Result))
+			fmt.Fprintf(b, "  - Anchor: %s\n", fieldValue(observation.Anchor))
 			if observation.Note != "" {
-				fmt.Fprintf(b, "  - Note: %s\n", hardenValue(observation.Note))
+				fmt.Fprintf(b, "  - Note: %s\n", fieldValue(observation.Note))
 			}
 			if observation.Question != "" {
-				fmt.Fprintf(b, "  - Question: %s\n", hardenValue(observation.Question))
+				fmt.Fprintf(b, "  - Question: %s\n", fieldValue(observation.Question))
 			}
 			if observation.Recommended != "" {
-				fmt.Fprintf(b, "  - Recommended answer: %s\n", hardenValue(observation.Recommended))
+				fmt.Fprintf(b, "  - Recommended answer: %s\n", fieldValue(observation.Recommended))
 			}
 			if observation.IfUnanswered != "" {
-				fmt.Fprintf(b, "  - If unanswered: %s\n", hardenValue(observation.IfUnanswered))
+				fmt.Fprintf(b, "  - If unanswered: %s\n", fieldValue(observation.IfUnanswered))
 			}
 			if observation.Default != "" {
-				fmt.Fprintf(b, "  - Default: %s\n", hardenValue(observation.Default))
+				fmt.Fprintf(b, "  - Default: %s\n", fieldValue(observation.Default))
 			}
 			if observation.Status != "" {
-				fmt.Fprintf(b, "  - Status: %s\n", hardenValue(observation.Status))
+				fmt.Fprintf(b, "  - Status: %s\n", fieldValue(observation.Status))
 			}
 		}
 		fmt.Fprintf(b, "\n")
@@ -305,12 +307,12 @@ func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 }
 
 func renderHardenShape(b *strings.Builder, shape spec.HardenShape) {
-	fmt.Fprintf(b, "Shape decision: %s\n", hardenValue(fallback(shape.Decision, "")))
-	fmt.Fprintf(b, "True shape: %s\n", hardenValue(fallback(shape.TrueShape, "")))
-	fmt.Fprintf(b, "Minimal plan: %s\n", hardenValue(fallback(shape.MinimalPlan, "")))
-	fmt.Fprintf(b, "Shared owner: %s\n", hardenValue(fallback(shape.SharedOwner, "")))
-	fmt.Fprintf(b, "Adapter boundaries: %s\n", hardenValue(fallback(strings.Join(shape.AdapterBoundaries, "; "), "")))
-	fmt.Fprintf(b, "Required spec edits: %s\n", hardenValue(strings.Join(shape.RequiredSpecEdits, "; ")))
+	fmt.Fprintf(b, "Shape decision: %s\n", fieldValue(fallback(shape.Decision, "")))
+	fmt.Fprintf(b, "True shape: %s\n", fieldValue(fallback(shape.TrueShape, "")))
+	fmt.Fprintf(b, "Minimal plan: %s\n", fieldValue(fallback(shape.MinimalPlan, "")))
+	fmt.Fprintf(b, "Shared owner: %s\n", fieldValue(fallback(shape.SharedOwner, "")))
+	fmt.Fprintf(b, "Adapter boundaries: %s\n", fieldValue(fallback(strings.Join(shape.AdapterBoundaries, "; "), "")))
+	fmt.Fprintf(b, "Required spec edits: %s\n", fieldValue(strings.Join(shape.RequiredSpecEdits, "; ")))
 }
 
 func renderBullets(b *strings.Builder, items []string) {

@@ -165,6 +165,28 @@ func TestConcurrentFinalizeKeepsOneReceipt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".scafld", "specs", "approved", "race-finalize.md")); !os.IsNotExist(err) {
 		t.Fatalf("expected approved spec to move to archive, got %v", err)
 	}
+	for _, replacement := range [][]byte{nil, bytes.ReplaceAll(data, []byte("Concurrent finalize"), []byte("Other contract"))} {
+		if replacement == nil {
+			if err := os.Remove(archived[0]); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(archived[0], replacement, 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, result := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+			if result.Err == nil || !strings.Contains(result.Stderr, "contract") {
+				t.Fatalf("replayed receipt without matching source: %+v", result)
+			}
+		}
+	}
+	if err := os.WriteFile(archived[0], data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+		if result.Err != nil {
+			t.Fatalf("intact receipt recovery failed: %s", result.Stderr)
+		}
+	}
 }
 
 func writeFakeCodexReviewer(t *testing.T) string {
