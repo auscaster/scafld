@@ -215,6 +215,11 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 			state.Next = statusCommand(taskID)
 			return state
 		case AttemptStatusFailed:
+			if isGuardFailure(state.LatestAttempt.Entry) {
+				state.LatestReview, state.HasReview = state.LatestAttempt.Entry, true
+				state.Dossier, state.HasDossier = ReviewDossier(state.LatestReview)
+				return blockedUntilBuild(state)
+			}
 			state.Kind = KindAttemptFailed
 			state.Reason = firstNonBlank(state.LatestAttempt.Reason, "latest review attempt failed")
 			state.Actual = state.Reason
@@ -237,7 +242,7 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 		state.HasReview = true
 		state.Dossier = repair.Dossier
 		state.HasDossier = repair.HasDossier
-		if repair.ReviewEntry.Status == corereview.VerdictFail {
+		if repair.ReviewEntry.Status == corereview.VerdictFail || isGuardFailure(repair.ReviewEntry) {
 			state.PriorFailedReview = repair.ReviewEntry
 			state.HasPriorFailedReview = true
 			state.PriorFailedDossier = repair.Dossier
@@ -268,15 +273,7 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 		return state
 	}
 	if state.HasReview && state.LatestReview.Status == corereview.VerdictFail {
-		state.Kind = KindReviewFailed
-		state.Reason = "review verdict fail"
-		state.Actual = "review verdict fail"
-		state.Evidence = []string{EntryReference(state.LatestReview)}
-		state.Blockers = reviewFindingSummaries(state.Dossier.Findings)
-		state.CanStartReview = false
-		state.ReviewBlockedUntilBuild = true
-		state.Next = handoffCommand(taskID)
-		return state
+		return blockedUntilBuild(state)
 	}
 	if state.Authority.Valid {
 		if kind, reason, actual, stale := staleReviewAuthority(model, state.Authority, opts); stale {
@@ -326,10 +323,28 @@ type reviewRepairWindow struct {
 // means no current failed-review repair window needs material comparison.
 func ReviewRerunMaterialScope(ledger session.Session) []string {
 	repair, ok := latestReviewRepairWindow(ledger)
-	if !ok || repair.ReviewEntry.Status != corereview.VerdictFail {
+	if !ok || (repair.ReviewEntry.Status != corereview.VerdictFail && !isGuardFailure(repair.ReviewEntry)) {
 		return nil
 	}
 	return nonEmptySlice(repair.ReviewEntry.ReviewedScope)
+}
+
+// A failed attempt can carry a host guard finding. It blocks retries
+// like any other review failure but supplies no provider coverage.
+func isGuardFailure(entry session.Entry) bool {
+	return entry.Type == EntryReviewAttempt && entry.Status == AttemptStatusFailed && entry.ReviewPacket != ""
+}
+
+func blockedUntilBuild(state State) State {
+	state.Kind = KindReviewFailed
+	state.Reason = "review verdict fail"
+	state.Actual = "review verdict fail"
+	state.Evidence = []string{EntryReference(state.LatestReview)}
+	state.Blockers = reviewFindingSummaries(state.Dossier.Findings)
+	state.CanStartReview = false
+	state.ReviewBlockedUntilBuild = true
+	state.Next = handoffCommand(state.TaskID)
+	return state
 }
 
 func latestReviewRepairWindow(ledger session.Session) (reviewRepairWindow, bool) {
@@ -353,7 +368,7 @@ foundRepair:
 		return reviewRepairWindow{}, false
 	}
 	ledger.Entries = ledger.Entries[:repairIdx]
-	entry, found := LatestReview(ledger)
+	entry, found := latestReview(ledger, true)
 	if !found {
 		return reviewRepairWindow{}, false
 	}
@@ -362,6 +377,10 @@ foundRepair:
 }
 
 func reviewRepairEvidenceChanged(model spec.Model, failed session.Entry, opts Options) bool {
+	if isGuardFailure(failed) {
+		// Never take an unchanged or unreadable post-mutation seal as a repair.
+		return opts.HasMaterialSeal && failed.ReviewedMaterialDigest != "" && opts.MaterialSeal.Digest != "" && opts.MaterialSeal.Digest != failed.ReviewedMaterialDigest
+	}
 	recordedSpec := strings.TrimSpace(failed.ReviewedSpec)
 	if recordedSpec == "" {
 		return true
@@ -497,6 +516,7 @@ func AcceptedAttemptEntry(attempt Attempt, reason string) session.Entry {
 func FailedAttemptEntry(attempt Attempt, reason string, diagnosticPath string) session.Entry {
 	entry := closeAttemptEntry(attempt, AttemptStatusFailed, reason, diagnosticPath)
 	entry.CanonicalResponseSHA256 = attempt.Entry.CanonicalResponseSHA256
+	entry.ReviewPacket = attempt.Entry.ReviewPacket
 	return entry
 }
 
@@ -623,11 +643,19 @@ func latestGateEvent(ledger session.Session) (session.Entry, bool) {
 
 // LatestReview spans repair builds within the current approval only.
 func LatestReview(ledger session.Session) (session.Entry, bool) {
+	return latestReview(ledger, false)
+}
+
+func latestReview(ledger session.Session, includeGuard bool) (session.Entry, bool) {
 	for i := len(ledger.Entries) - 1; i >= 0; i-- {
 		entry := ledger.Entries[i]
 		switch entry.Type {
 		case "review":
 			return entry, true
+		case EntryReviewAttempt:
+			if includeGuard && isGuardFailure(entry) {
+				return entry, true
+			}
 		case "approval", session.EntryWorkspaceBaseline, "fail", "cancel", "complete":
 			return session.Entry{}, false
 		}

@@ -228,7 +228,7 @@ func noSubmissionRepairText(schemaName string, candidates ...string) string {
 	text := strings.TrimSpace(candidates[0])
 	if !json.Valid([]byte(text)) {
 		intro, body, found := strings.Cut(text, "```")
-		if !found || strings.ContainsAny(intro, "{}[]") {
+		if !found || intro != "" {
 			return ""
 		}
 		block, tail, closed := strings.Cut(body, "```")

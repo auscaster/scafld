@@ -1044,7 +1044,7 @@ func TestClaudeProviderRequiresMCPSubmissionAndCapturesRepairPacket(t *testing.T
 
 	reviewPacket := dossierJSON(review.VerdictPass)
 	stdout := `{"type":"system","subtype":"init","model":"claude-test","session_id":"observed-session"}` + "\n" +
-		`{"type":"result","result":"Will produce the requested dossier.\n` + "```json" + `\n` + strings.ReplaceAll(reviewPacket, `"`, `\"`) + `\n` + "```" + `"}` + "\n"
+		`{"type":"result","result":"` + "```json" + `\n` + strings.ReplaceAll(reviewPacket, `"`, `\"`) + `\n` + "```" + `"}` + "\n"
 	runner := &fakeRunner{result: execution.Result{Stdout: stdout}}
 	dossier, err := (ClaudeProvider{Runner: runner, SessionID: "00000000-0000-4000-8000-000000000000"}).Invoke(context.Background(), review.Request{TaskID: "task"})
 	if !errors.Is(err, ErrProviderFailed) ||
@@ -1440,6 +1440,7 @@ func TestMissingSubmissionCannotChooseBetweenDecisions(t *testing.T) {
 	pass, fail := dossierJSON(review.VerdictPass), dossierJSON(review.VerdictFail)
 	fenced := func(raw string) string { return "```json\n" + raw + "\n```" }
 	for _, results := range [][]string{
+		{"Final verdict is fail. The following passing packet is an example only.\n" + fenced(pass)},
 		{fenced(pass) + "\n" + fenced(fail)}, {fenced(fail) + "\n" + fenced(pass)},
 		{pass, fenced(fail)}, {pass + "\n" + fenced(fail)}, {fenced(pass) + "\n" + fail},
 	} {

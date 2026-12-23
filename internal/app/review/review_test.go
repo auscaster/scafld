@@ -2032,3 +2032,39 @@ func TestPacketRepairCannotReplaceIndependentFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestIncompleteMutationRequiresRepairBeforeRetry(t *testing.T) {
+	t.Parallel()
+	specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}
+	prior := blockingDossier("first", "lost write")
+	build := session.Entry{Type: "build", Status: string(spec.StatusReview)}
+	sessions := &fakeSessions{ledger: session.New("task", "now").
+		WithEntry(session.Entry{Type: "review", Status: corereview.VerdictFail, ReviewPacket: corereview.EncodeDossier(prior)}).WithEntry(build)}
+	input := Input{TaskID: "task", MinAttackAngles: 2, ReviewScope: []string{"other.go", "file.go"}}
+	change := "?? hash-new other.go"
+	workspace := &fakeWorkspace{snapshots: [][]string{{}, {change}}}
+	_, err := RunWithInput(context.Background(), specs, sessions, workspace, fakeProvider{packet: passingDossierWithMode(corereview.ModeVerify)}, fakeClock{}, input)
+	if !errors.Is(err, corereview.ErrInvalidDossier) {
+		t.Fatal(err)
+	}
+	blocked := providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
+		t.Fatal("provider called before repair")
+		return corereview.Dossier{}, nil
+	})
+	unchanged := &fakeWorkspace{snapshots: [][]string{{change}, {change}}}
+	if _, err = RunWithInput(context.Background(), specs, sessions, unchanged, blocked, fakeClock{}, input); err == nil {
+		t.Fatal("immediate retry allowed")
+	}
+	sessions.ledger = sessions.ledger.WithEntry(build)
+	if _, err = RunWithInput(context.Background(), specs, sessions, unchanged, blocked, fakeClock{}, input); err == nil {
+		t.Fatal("unchanged build allowed")
+	}
+	sessions.ledger = sessions.ledger.WithEntry(build)
+	packet := passingDossierWithAttackCount(2)
+	packet.Mode = corereview.ModeVerify
+	provider := &promptProvider{packet: packet}
+	out, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), provider, fakeClock{}, input)
+	if err != nil || out.Verdict != corereview.VerdictPass || out.Budget.MinAttackAngles != 2 || !strings.Contains(provider.req.Prompt, "lost write") {
+		t.Fatalf("lost prior review on successful repair: %+v %v", out, err)
+	}
+}

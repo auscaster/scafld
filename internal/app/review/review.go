@@ -261,7 +261,8 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 	}
 	// A host-side failure is mandatory and cannot supply provider coverage.
 	dossier = applyRequestedBudget(dossier, reviewBudget(input, 0, 0))
-	mutated := coreworkspace.MutationStrings(reviewBlockingMutations(beforeFull, afterFull, scope, path))
+	changes := reviewBlockingMutations(beforeFull, afterFull, scope, path)
+	mutated := coreworkspace.MutationStrings(changes)
 	failure := "review provider failed"
 	if err == nil {
 		failure = "review dossier invalid"
@@ -280,7 +281,24 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 			// Do not replace earlier evidence with an incomplete review.
 			// The mutation also disqualifies the response from recovery.
 			failure = "workspace_mutation: " + failure
-			err = fmt.Errorf("%w (%s)", err, workspaceMutationFinding(mutated).Evidence)
+			guard := workspaceMutationFinding(mutated)
+			err = fmt.Errorf("%w (%s)", err, guard.Evidence)
+			// The failed attempt retains a host finding, never an accepted
+			// provider decision. Seal what changed, after the mutation.
+			attempt.Entry.ReviewPacket = review.EncodeDossier(review.Dossier{
+				Verdict: review.VerdictFail, Mode: mode, Provider: "scafld", Summary: guard.Summary,
+				Findings: []review.Finding{guard}, AttackLog: []review.AttackLogEntry{mutationCheck(mutated)},
+			})
+			var paths []string
+			for _, change := range changes {
+				paths = append(paths, change.Path)
+			}
+			paths = reviewMaterialScope(paths, nil)
+			after, _, sealErr := reviewMaterialSeal(postReviewCtx, workspace, paths)
+			attempt.ReviewedScope, attempt.ReviewedMaterialDigest = paths, after.Digest
+			if sealErr != nil {
+				err = errors.Join(err, sealErr)
+			}
 		}
 		reason, diagnosticPath := diagnostics.FailureReason(failure, err, 240)
 		var repairAction *gate.RepairAction
@@ -296,7 +314,7 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 	}
 	if len(mutated) > 0 {
 		dossier.Findings = append(dossier.Findings, workspaceMutationFinding(mutated))
-		dossier.AttackLog = append(dossier.AttackLog, review.AttackLogEntry{Target: "workspace mutation guard", Attack: "compare pre-review and post-review workspace snapshots", Result: review.AttackResultFinding, Notes: strings.Join(mutated, ", ")})
+		dossier.AttackLog = append(dossier.AttackLog, mutationCheck(mutated))
 		dossier.Summary = appendSummary(dossier.Summary, "Workspace changed during review; review failed closed.")
 		dossier.Verdict = review.VerdictFromFindings(dossier.Findings)
 		dossier.Budget.ActualFindings = len(dossier.Findings)
@@ -316,6 +334,10 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, recordErr, "review dossier recording failed", recordErr.Error())
 	}
 	return out, nil
+}
+
+func mutationCheck(mutated []string) review.AttackLogEntry {
+	return review.AttackLogEntry{Target: "workspace mutation guard", Attack: "compare pre-review and post-review workspace snapshots", Result: review.AttackResultFinding, Notes: strings.Join(mutated, ", ")}
 }
 
 func preflightReviewStart(ctx context.Context, sessions SessionStore, model spec.Model, ledger session.Session, now time.Time) (session.Session, error) {
