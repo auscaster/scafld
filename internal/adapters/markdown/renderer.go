@@ -20,10 +20,10 @@ func Render(model spec.Model) []byte {
 	fmt.Fprintf(&b, "Status: %s\n", fallback(string(model.Status), "draft"))
 	fmt.Fprintf(&b, "Current phase: %s\n", fallback(model.CurrentState.CurrentPhase, "none"))
 	fmt.Fprintf(&b, "Next: %s\n", fallback(model.CurrentState.Next, "approve"))
-	fmt.Fprintf(&b, "Reason: %s\n", fallback(model.CurrentState.Reason, "new task spec"))
-	fmt.Fprintf(&b, "Blockers: %s\n", fallback(model.CurrentState.Blockers, "none"))
+	fmt.Fprintf(&b, "Reason: %s\n", fieldValue(fallback(model.CurrentState.Reason, "new task spec")))
+	fmt.Fprintf(&b, "Blockers: %s\n", fieldValue(fallback(model.CurrentState.Blockers, "none")))
 	fmt.Fprintf(&b, "Allowed follow-up command: `%s`\n", fallback(model.CurrentState.AllowedFollowUp, "scafld status "+model.TaskID))
-	fmt.Fprintf(&b, "Latest runner update: %s\n", fallback(model.CurrentState.LatestRunnerUpdate, "none"))
+	fmt.Fprintf(&b, "Latest runner update: %s\n", fieldValue(fallback(model.CurrentState.LatestRunnerUpdate, "none")))
 	fmt.Fprintf(&b, "Review gate: %s\n\n", fallback(model.CurrentState.ReviewGate, "not_started"))
 	fmt.Fprintf(&b, "## Summary\n\n%s\n\n", fallback(model.Summary, "No summary yet."))
 	renderContext(&b, model.Context)
@@ -33,7 +33,10 @@ func Render(model spec.Model) []byte {
 	renderStringList(&b, "Assumptions", model.Assumptions)
 	renderStringList(&b, "Touchpoints", model.Touchpoints)
 	renderRisks(&b, model.Risks)
-	fmt.Fprintf(&b, "## Acceptance\n\nProfile: %s\n", fallback(model.Acceptance.ValidationProfile, "standard"))
+	fmt.Fprintf(&b, "## Acceptance\n\n")
+	if model.Acceptance.ValidationProfile != "" {
+		fmt.Fprintf(&b, "Profile: %s\n", fieldValue(model.Acceptance.ValidationProfile))
+	}
 	if len(model.Acceptance.Criteria) > 0 {
 		fmt.Fprintf(&b, "\nValidation:\n")
 		renderCriteria(&b, model.Acceptance.Criteria)
@@ -158,13 +161,13 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 	}
 	if review.Provider != "" {
 		if review.Model != "" {
-			fmt.Fprintf(b, "Provider: %s:%s\n", review.Provider, review.Model)
+			fmt.Fprintf(b, "Provider: %s:%s\n", review.Provider, fieldValue(review.Model))
 		} else {
 			fmt.Fprintf(b, "Provider: %s\n", review.Provider)
 		}
 	}
 	if review.OutputFormat != "" {
-		fmt.Fprintf(b, "Output: %s\n", review.OutputFormat)
+		fmt.Fprintf(b, "Output: %s\n", fieldValue(review.OutputFormat))
 	}
 	if len(review.Normalizations) > 0 {
 		fmt.Fprintf(b, "Normalizations: %s\n", strings.Join(review.Normalizations, ", "))
@@ -175,9 +178,9 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 	if len(review.AttackLog) > 0 {
 		fmt.Fprintf(b, "\nAttack log:\n")
 		for _, attack := range review.AttackLog {
-			fmt.Fprintf(b, "- `%s`: %s -> %s", fallback(attack.Target, "target"), fallback(attack.Attack, "attack"), fallback(string(attack.Result), "result"))
+			fmt.Fprintf(b, "- %s: %s -> %s", codeValue(fallback(attack.Target, "target")), fieldValue(fallback(attack.Attack, "attack")), fallback(string(attack.Result), "result"))
 			if attack.Notes != "" {
-				fmt.Fprintf(b, " (%s)", attack.Notes)
+				fmt.Fprintf(b, " (%s)", fieldValue(attack.Notes))
 			}
 			fmt.Fprintf(b, "\n")
 		}
@@ -192,9 +195,9 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 		if corereview.BlocksCompletion(finding) {
 			blocking = "blocks completion"
 		}
-		fmt.Fprintf(b, "- [%s/%s] `%s` %s\n", fallback(string(finding.Severity), string(corereview.SeverityLow)), blocking, fallback(finding.ID, "finding"), fallback(finding.Summary, "No summary recorded."))
+		fmt.Fprintf(b, "- [%s/%s] `%s` %s\n", fallback(string(finding.Severity), string(corereview.SeverityLow)), blocking, fallback(finding.ID, "finding"), fieldValue(fallback(finding.Summary, "No summary recorded.")))
 		if finding.Category != "" {
-			fmt.Fprintf(b, "  - Category: %s\n", finding.Category)
+			fmt.Fprintf(b, "  - Category: %s\n", fieldValue(finding.Category))
 		}
 		if finding.Confidence != "" {
 			fmt.Fprintf(b, "  - Confidence: %s\n", finding.Confidence)
@@ -203,35 +206,42 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 			fmt.Fprintf(b, "  - Status: %s\n", finding.Status)
 		}
 		if finding.ReviewPass != "" {
-			fmt.Fprintf(b, "  - Review pass: %s\n", finding.ReviewPass)
+			fmt.Fprintf(b, "  - Review pass: %s\n", fieldValue(finding.ReviewPass))
 		}
 		if finding.Location != nil && finding.Location.Path != "" {
 			if finding.Location.Line > 0 {
-				fmt.Fprintf(b, "  - Location: `%s:%d`\n", finding.Location.Path, finding.Location.Line)
+				fmt.Fprintf(b, "  - Location: %s\n", codeValue(fmt.Sprintf("%s:%d", finding.Location.Path, finding.Location.Line)))
 			} else {
-				fmt.Fprintf(b, "  - Location: `%s`\n", finding.Location.Path)
+				fmt.Fprintf(b, "  - Location: %s\n", codeValue(finding.Location.Path))
 			}
 		}
 		if finding.Evidence != "" {
-			fmt.Fprintf(b, "  - Evidence: %s\n", finding.Evidence)
+			fmt.Fprintf(b, "  - Evidence: %s\n", fieldValue(finding.Evidence))
 		}
 		if finding.Impact != "" {
-			fmt.Fprintf(b, "  - Impact: %s\n", finding.Impact)
+			fmt.Fprintf(b, "  - Impact: %s\n", fieldValue(finding.Impact))
 		}
 		if finding.Reproducer != "" {
-			fmt.Fprintf(b, "  - Reproducer: %s\n", finding.Reproducer)
+			fmt.Fprintf(b, "  - Reproducer: %s\n", fieldValue(finding.Reproducer))
 		}
 		if finding.SuggestedFix != "" {
-			fmt.Fprintf(b, "  - Suggested fix: %s\n", finding.SuggestedFix)
+			fmt.Fprintf(b, "  - Suggested fix: %s\n", fieldValue(finding.SuggestedFix))
 		}
 		if finding.Validation != "" {
-			fmt.Fprintf(b, "  - Validation: %s\n", finding.Validation)
+			fmt.Fprintf(b, "  - Validation: %s\n", fieldValue(finding.Validation))
 		}
 		if finding.RelatedSpec != "" {
-			fmt.Fprintf(b, "  - Related spec: %s\n", finding.RelatedSpec)
+			fmt.Fprintf(b, "  - Related spec: %s\n", fieldValue(finding.RelatedSpec))
 		}
 	}
 	fmt.Fprintf(b, "\n")
+}
+
+func codeValue(value string) string {
+	if strings.ContainsAny(value, "\r\n`") {
+		return strconv.Quote(value)
+	}
+	return "`" + value + "`"
 }
 
 // A field occupies one physical line. Use the parser's existing quoted
@@ -327,17 +337,21 @@ func renderBullets(b *strings.Builder, items []string) {
 
 func renderCriteria(b *strings.Builder, criteria []spec.Criterion) {
 	for _, c := range criteria {
-		fmt.Fprintf(b, "- [%s] `%s` %s - %s\n", checked(c.Status), c.ID, fallback(c.Type, "command"), fallback(c.Title, c.Command))
+		title := c.Title
+		if title != "" {
+			title = " " + title
+		}
+		fmt.Fprintf(b, "- [%s] `%s` %s -%s\n", checked(c.Status), c.ID, fallback(c.Type, "command"), title)
 		if c.Command != "" {
-			fmt.Fprintf(b, "  - Command: `%s`\n", c.Command)
+			fmt.Fprintf(b, "  - Command: %s\n", codeValue(c.Command))
 		}
 		fmt.Fprintf(b, "  - Expected kind: `%s`\n", string(expectedKindForRender(c)))
 		fmt.Fprintf(b, "  - Status: %s\n", fallback(c.Status, "pending"))
 		if c.Evidence != "" {
-			fmt.Fprintf(b, "  - Evidence: %s\n", c.Evidence)
+			fmt.Fprintf(b, "  - Evidence: %s\n", fieldValue(c.Evidence))
 		}
 		if c.SourceEvent != "" {
-			fmt.Fprintf(b, "  - Source event: %s\n", c.SourceEvent)
+			fmt.Fprintf(b, "  - Source event: %s\n", fieldValue(c.SourceEvent))
 		}
 	}
 }

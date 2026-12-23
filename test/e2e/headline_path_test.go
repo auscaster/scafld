@@ -289,3 +289,31 @@ func gitOutput(t *testing.T, root string, args ...string) string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+func TestFinalizeRecoversAuditedHumanReview(t *testing.T) {
+	bin, root := testBinary(t), t.TempDir()
+	run(t, bin, "init", "--root", root, "--no-agent-docs")
+	initGitWorkspace(t, root)
+	writeFile(t, root, "file.txt", "base\n")
+	runGit(t, root, "add", "-A")
+	runGit(t, root, "commit", "-m", "base")
+	writeFile(t, root, "file.txt", "changed\n")
+	const task = "reviewed-task"
+	run(t, bin, "plan", "--root", root, task, "--title", "Reviewed task", "--command", "test -f file.txt")
+	run(t, bin, "approve", "--root", root, task)
+	for range 2 {
+		run(t, bin, "build", "--root", root, task)
+	}
+	run(t, bin, "review", "--root", root, task, "--human-reviewed", "--reason", "Test operator checked the change")
+	request, err := json.Marshal(map[string]any{"task_id": task, "root": root, "scope_hint": []string{"file.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		for _, r := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+			if r.Err != nil && (i == 1 || !strings.Contains(r.Stderr, "anchor finalization")) {
+				t.Fatalf("finalize: %s", r.Stderr)
+			}
+		}
+	}
+}

@@ -86,6 +86,11 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 	if err != nil {
 		return nil, err
 	}
+	// Publication projects lifecycle evidence. It must not change the
+	// approved contract while retiring its only active source.
+	if next.Status == spec.StatusCompleted && spec.ContractDigest(parsed) != spec.ContractDigest(previous) {
+		return nil, fmt.Errorf("%w: completed archive would change the approved contract", ErrMalformedMarkdown)
+	}
 	if len(parsed.HardenRounds) != len(newRounds) {
 		return nil, fmt.Errorf("%w: hardening round count changed during save", ErrMalformedMarkdown)
 	}

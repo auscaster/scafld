@@ -883,5 +883,5 @@ func noneToEmpty(value string) string {
 }
 
 func reviewFinding(id string, severity string, blocking string, summary string) corereview.Finding {
-	return corereview.Finding{ID: strings.TrimSpace(id), Severity: corereview.Severity(strings.TrimSpace(severity)), BlocksCompletion: strings.TrimSpace(blocking) == "blocks completion", Status: corereview.FindingOpen, Summary: strings.TrimSpace(summary)}
+	return corereview.Finding{ID: strings.TrimSpace(id), Severity: corereview.Severity(strings.TrimSpace(severity)), BlocksCompletion: strings.TrimSpace(blocking) == "blocks completion", Status: corereview.FindingOpen, Summary: cleanSpecValue(summary)}
 }

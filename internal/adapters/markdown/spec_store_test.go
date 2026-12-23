@@ -1091,3 +1091,40 @@ func TestArchivePreservesPhaseAndMultilineReview(t *testing.T) {
 		t.Fatalf("archive changed objective %q or review %q", archived.Phases[0].Objective, archived.Review.Summary)
 	}
 }
+
+func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
+	m := fixtureModel()
+	source := string(Render(m))
+	c := m.Phases[0].Acceptance[0]
+	source = strings.Replace(source, "Profile: standard", "", 1)
+	source = strings.Replace(source, " - "+c.Title+"\n", " -\n", 1)
+	source = strings.Replace(source, "Command: `"+c.Command+"`", `Command: "true\ntrue"`, 1)
+	before, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = before.Phases[0].Acceptance[0]
+	if c.Command != "true\ntrue" || c.Title != "" || before.Acceptance.ValidationProfile != "" {
+		t.Fatalf("unexpected fixture: %+v", c)
+	}
+	next, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Status = spec.StatusCompleted
+	next.Phases[0].Acceptance[0].Status = "pass"
+	next.Phases[0].Status = "completed"
+	next.Review.AttackLog = []corereview.AttackLogEntry{{Target: "phase", Attack: "proof", Result: corereview.AttackResultClean, Notes: "OK\n## Planning Log\nMore text"}}
+	next.Review.Findings = []corereview.Finding{{ID: "f", Summary: "Read only", Evidence: "A\n## Planning Log", Impact: "B\n## Review"}}
+	got, err := updateSpecMarkdown([]byte(source), before, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archived, err := Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
+		t.Fatal("archive lost contract or review evidence")
+	}
+}
