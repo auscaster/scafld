@@ -526,16 +526,26 @@ func closeAttemptEntry(attempt Attempt, status string, reason string, diagnostic
 }
 
 func staleReviewAuthority(model spec.Model, authority Authority, opts Options) (Kind, string, string, bool) {
-	if !authority.Valid || authority.HumanReviewed || authority.ReviewEntry.Type != "review" {
+	if !authority.Valid || authority.ReviewEntry.Type != "review" {
 		return "", "", "", false
 	}
 	recordedSpec := strings.TrimSpace(authority.ReviewEntry.ReviewedSpec)
+	// Older operator decisions can still complete a legacy ledger. The
+	// finalizer requires a bound contract before signing a new receipt.
+	if authority.HumanReviewed && recordedSpec == "" {
+		return "", "", "", false
+	}
 	if recordedSpec == "" {
 		return KindReviewStaleAfterSpec, "latest review is stale against current spec", "reviewed_spec is missing", true
 	}
 	currentSpec := spec.ContractDigest(model)
 	if recordedSpec != currentSpec {
 		return KindReviewStaleAfterSpec, "latest review is stale against current spec", fmt.Sprintf("reviewed_spec %s, current %s", recordedSpec, currentSpec), true
+	}
+	// Audited human decisions bind the reviewed contract, but do not
+	// claim to have taken a provider workspace snapshot.
+	if authority.HumanReviewed {
+		return "", "", "", false
 	}
 	if strings.TrimSpace(authority.ReviewEntry.ReviewedMaterialDigest) != "" {
 		if len(authority.ReviewEntry.ReviewedScope) == 0 {

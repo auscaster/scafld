@@ -1094,7 +1094,7 @@ func TestArchivePreservesPhaseAndMultilineReview(t *testing.T) {
 
 func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	m := fixtureModel()
-	source := string(Render(m))
+	source := strings.Replace(string(Render(m)), "## Phase 1:", "## Phase 01:", 1)
 	c := m.Phases[0].Acceptance[0]
 	source = strings.Replace(source, "Profile: standard", "", 1)
 	source = strings.Replace(source, " - "+c.Title+"\n", " -\n", 1)
@@ -1115,7 +1115,7 @@ func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	next.Phases[0].Acceptance[0].Status = "pass"
 	next.Phases[0].Status = "completed"
 	next.Review.AttackLog = []corereview.AttackLogEntry{{Target: "phase", Attack: "proof", Result: corereview.AttackResultClean, Notes: "OK\n## Planning Log\nMore text"}}
-	next.Review.Findings = []corereview.Finding{{ID: "f", Summary: "Read only", Evidence: "A\n## Planning Log", Impact: "B\n## Review"}}
+	next.Review.Findings = []corereview.Finding{{ID: "first\n## Planning Log\nlast`", Summary: "Read only", Evidence: "A\n## Planning Log", Impact: "B\n## Review"}}
 	got, err := updateSpecMarkdown([]byte(source), before, next)
 	if err != nil {
 		t.Fatal(err)
@@ -1124,7 +1124,7 @@ func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
+	if spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].ID != next.Review.Findings[0].ID || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
 		t.Fatal("archive lost contract or review evidence")
 	}
 }

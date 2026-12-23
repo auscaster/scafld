@@ -195,7 +195,7 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 		if corereview.BlocksCompletion(finding) {
 			blocking = "blocks completion"
 		}
-		fmt.Fprintf(b, "- [%s/%s] `%s` %s\n", fallback(string(finding.Severity), string(corereview.SeverityLow)), blocking, fallback(finding.ID, "finding"), fieldValue(fallback(finding.Summary, "No summary recorded.")))
+		fmt.Fprintf(b, "- [%s/%s] %s %s\n", fallback(string(finding.Severity), string(corereview.SeverityLow)), blocking, codeValue(fallback(finding.ID, "finding")), fieldValue(fallback(finding.Summary, "No summary recorded.")))
 		if finding.Category != "" {
 			fmt.Fprintf(b, "  - Category: %s\n", fieldValue(finding.Category))
 		}

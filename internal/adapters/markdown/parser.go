@@ -16,7 +16,7 @@ var (
 	phaseHeadingPattern      = regexp.MustCompile(`^## Phase ([0-9]+):\s*(.+?)\s*$`)
 	criterionLinePattern     = regexp.MustCompile(`^- \[[ xX]\] ` + "`" + `([^` + "`" + `]+)` + "`" + `\s+([^-]+?)\s+-\s*(.*)$`)
 	bareCriterionLinePattern = regexp.MustCompile(`^- \[[ xX]\] ` + "`" + `([^` + "`" + `]+)` + "`" + `\s+(.+?)\s*$`)
-	findingLinePattern       = regexp.MustCompile(`^- \[([a-z]+)/(blocks completion|non-blocking)\]\s+` + "`" + `([^` + "`" + `]+)` + "`" + `\s+(.*)$`)
+	findingLinePattern       = regexp.MustCompile(`^- \[([a-z]+)/(blocks completion|non-blocking)\]\s+(` + "`[^`]+`" + `|"(?:\\.|[^"\\])*")\s+(.*)$`)
 )
 
 // Parse converts living Markdown spec bytes into a normalized model.
@@ -131,9 +131,13 @@ func (p *parser) handleHeading(line string) (bool, error) {
 	return true, nil
 }
 
+func phaseIdentity(digits string) (int, string) {
+	number, _ := strconv.Atoi(digits)
+	return number, fmt.Sprintf("phase%d", number)
+}
+
 func (p *parser) startPhase(match []string) error {
-	number, _ := strconv.Atoi(match[1])
-	id := fmt.Sprintf("phase%d", number)
+	number, id := phaseIdentity(match[1])
 	if p.phaseIDs[id] {
 		return fmt.Errorf("%w: duplicate phase heading %s", ErrMalformedMarkdown, id)
 	}
@@ -254,7 +258,7 @@ func (p *parser) handleReview(line string) bool {
 		}
 	}
 	if match := findingLinePattern.FindStringSubmatch(line); match != nil {
-		p.model.Review.Findings = append(p.model.Review.Findings, reviewFinding(match[3], match[1], match[2], match[4]))
+		p.model.Review.Findings = append(p.model.Review.Findings, reviewFinding(cleanSpecValue(match[3]), match[1], match[2], match[4]))
 		p.reviewFinding = &p.model.Review.Findings[len(p.model.Review.Findings)-1]
 		return true
 	}

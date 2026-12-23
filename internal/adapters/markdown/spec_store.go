@@ -50,6 +50,12 @@ func (s Store) Save(ctx context.Context, path string, model spec.Model) error {
 	return updateSpec(ctx, s.root(), path, model)
 }
 
+// IsArchived checks the location of a resolved spec. A completed status
+// by itself does not mean that the source has left the live directory.
+func (s Store) IsArchived(path string) bool {
+	return samePath(filepath.Dir(filepath.Dir(path)), filepath.Join(s.root(), ".scafld", "specs", "archive"))
+}
+
 // Load finds, parses, and returns a spec by task ID. Loading is read-only:
 // lifecycle projections are derived from the session ledger, and only explicit
 // save/create commands may move or rewrite the canonical Markdown contract.

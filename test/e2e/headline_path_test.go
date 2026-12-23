@@ -295,8 +295,7 @@ func TestFinalizeRecoversAuditedHumanReview(t *testing.T) {
 	run(t, bin, "init", "--root", root, "--no-agent-docs")
 	initGitWorkspace(t, root)
 	writeFile(t, root, "file.txt", "base\n")
-	runGit(t, root, "add", "-A")
-	runGit(t, root, "commit", "-m", "base")
+	gitCommitAll(t, root, "base")
 	writeFile(t, root, "file.txt", "changed\n")
 	const task = "reviewed-task"
 	run(t, bin, "plan", "--root", root, task, "--title", "Reviewed task", "--command", "test -f file.txt")
@@ -309,11 +308,53 @@ func TestFinalizeRecoversAuditedHumanReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	specPath := filepath.Join(root, ".scafld", "specs", "approved", task+".md")
+	original, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(specPath); err != nil {
+		t.Fatal(err)
+	}
+	for _, replacement := range [][]byte{nil, bytes.ReplaceAll(original, []byte("Reviewed task"), []byte("Changed title"))} {
+		if replacement != nil {
+			if err := os.WriteFile(specPath, replacement, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, r := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+			if r.Err == nil || !strings.Contains(r.Stderr, "stale") {
+				t.Fatalf("missing or replaced reviewed source accepted: %s", r.Stderr)
+			}
+		}
+	}
+	if err := os.WriteFile(specPath, original, 0600); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 2 {
 		for _, r := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
 			if r.Err != nil && (i == 1 || !strings.Contains(r.Stderr, "anchor finalization")) {
 				t.Fatalf("finalize: %s", r.Stderr)
 			}
 		}
+	}
+
+	archived, err := filepath.Glob(filepath.Join(root, ".scafld", "specs", "archive", "*", task+".md"))
+	if err != nil || len(archived) != 1 {
+		t.Fatalf("archive after human review: %v %v", archived, err)
+	}
+	if err := os.Rename(archived[0], specPath); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+		if r.Err != nil {
+			t.Fatalf("completed source recovery: %s", r.Stderr)
+		}
+	}
+	if _, err := os.Stat(specPath); !os.IsNotExist(err) {
+		t.Fatal("completed source left in approved directory")
+	}
+	if _, err := os.Stat(archived[0]); err != nil {
+		t.Fatal(err)
 	}
 }

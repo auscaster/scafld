@@ -209,7 +209,8 @@ func splitDocument(text string) (documentSections, error) {
 
 func sectionKey(line string) string {
 	if match := phaseHeadingPattern.FindStringSubmatch(line); match != nil {
-		return "phase:" + fmt.Sprintf("phase%s", match[1])
+		_, id := phaseIdentity(match[1])
+		return "phase:" + id
 	}
 	return "section:" + strings.ToLower(strings.TrimSpace(strings.TrimPrefix(line, "## ")))
 }
