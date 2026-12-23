@@ -414,6 +414,8 @@ func TestTamperedTreeVerifyExitsNonzero(t *testing.T) {
 	if exit == 0 || !strings.Contains(stderr.String(), "file digest mismatch") {
 		t.Fatalf("exit=%d stdout=%q stderr=%q", exit, stdout.String(), stderr.String())
 	}
+	checkVerifyJSON(t, []string{"--root", root, receiptPath, "--target", head, "--trusted-keys", filepath.Join(root, ".scafld", "trusted-keys.json"), "--json"}, 3, "", "file digest mismatch")
+
 }
 
 func TestMaterialRefVerifyRunsAcceptanceInSeparateCleanSanitizedRoot(t *testing.T) {
@@ -693,4 +695,57 @@ func minimalReceiptBody() receipt.Body {
 		LedgerHead:                "ledger",
 		MintedAt:                  "2026-06-03T00:00:00Z",
 	}
+}
+
+func checkVerifyJSON(t *testing.T, args []string, want int, mode, reason string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	exit := Handler()(context.Background(), args, &stdout, &stderr)
+	var result struct {
+		OK      bool
+		Command string
+		Result  struct {
+			Mode   string
+			Passed *bool
+			Policy string
+		}
+		Error *struct {
+			Message string
+			Code    string
+			Exit    int `json:"exit_code"`
+		}
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || exit != want || stderr.Len() != 0 || result.Command != "verify" || result.OK != (want == 0) {
+		t.Fatalf("exit=%d err=%v stdout=%q stderr=%q", exit, err, stdout.String(), stderr.String())
+	}
+	if want != 0 {
+		code := map[int]string{2: "invalid_input", 3: "validation_failed"}[want]
+		if result.Error == nil || result.Error.Code != code || result.Error.Exit != want || !strings.Contains(result.Error.Message, reason) || result.Result.Passed != nil {
+			t.Fatalf("incorrect failure %s", stdout.String())
+		}
+		return
+	}
+	if result.Error != nil || result.Result.Mode != mode {
+		t.Fatalf("unexpected result %s", stdout.String())
+	}
+	if mode == "self_check" {
+		if result.Result.Passed != nil || result.Result.Policy == "" {
+			t.Fatalf("unexpected wiring result %s", stdout.String())
+		}
+	} else if result.Result.Passed == nil || !*result.Result.Passed {
+		t.Fatalf("missing positive verdict %s", stdout.String())
+	}
+}
+
+func TestVerifyJSON(t *testing.T) {
+	fixture := newMaterialRefVerifyFixture(t)
+	args := []string{"--json", "--root", fixture.root, fixture.receiptPath, "--target", fixture.base, "--material-ref", fixture.head, "--trusted-keys", fixture.trustedKeysPath}
+	checkVerifyJSON(t, append(args, "--acceptance-root", fixture.acceptanceRoot), 0, "full", "")
+	checkVerifyJSON(t, append(args, "--material-only"), 0, "material_only", "")
+	checkVerifyJSON(t, args, 3, "", "material-ref requires acceptance-root")
+	checkVerifyJSON(t, []string{"--root", fixture.root, "--self-check", "--json"}, 0, "self_check", "")
+	checkVerifyJSON(t, []string{"--bad", "--json"}, 2, "", "unknown verify argument")
+	checkVerifyJSON(t, []string{"--json", "--target"}, 2, "", "--target requires a value")
+	checkVerifyJSON(t, []string{"--target", "--json"}, 2, "", "--target requires a value")
+	checkVerifyJSON(t, append(args, "--trusted-keys", filepath.Join(fixture.root, "absent")), 2, "", "absent")
 }
