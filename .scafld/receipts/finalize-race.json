@@ -1,0 +1,203 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "finalize-race",
+    "session_id": "finalize-race",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "2b39f23c4954dd179252587c9531015931179fa6",
+    "base_commit": "2b39f23c4954dd179252587c9531015931179fa6",
+    "head_commit": "b3de0e33fada02392675cfb89b86fcc688502bcc",
+    "scope": [
+      "internal/adapters/cli/finalize/run.go",
+      "internal/adapters/cli/finalize/run_test.go",
+      "internal/adapters/jsonstore/session_store.go",
+      "internal/adapters/markdown/parser.go",
+      "internal/adapters/markdown/renderer.go",
+      "internal/adapters/markdown/spec_store.go",
+      "internal/adapters/markdown/spec_store_test.go",
+      "internal/adapters/markdown/update.go",
+      "internal/app/complete/complete.go",
+      "internal/app/finalize/finalize.go",
+      "internal/app/finalize/finalize_test.go",
+      "internal/app/review/review.go",
+      "internal/app/taskstate/taskstate.go",
+      "internal/app/taskstate/taskstate_test.go",
+      "internal/core/reviewgate/projection.go",
+      "internal/core/reviewgate/projection_test.go",
+      "internal/core/spec/model.go",
+      "test/e2e/headline_path_test.go"
+    ],
+    "tree_sha": "b0f25f7398815efd473ea1d9e733679dc42ff1e6",
+    "file_digests": {
+      "internal/adapters/cli/finalize/run.go": "195dd925874075f48e62d741480f120bfb7aeeef3f59fe8da62cc27d7ddf3600",
+      "internal/adapters/cli/finalize/run_test.go": "015fda9ced5d624b60c910745fd5795f7a9cf2e56a7105a2af24ea7e9ae0c41f",
+      "internal/adapters/jsonstore/session_store.go": "be8c3ac9651bec4052b9c2169048091a4f811ca65ed889dab7f4b83a3e1f3ddd",
+      "internal/adapters/markdown/parser.go": "9f8e7fd84a6d86d2f94ff5251507c2405a10f7e0772f676508639fc8f85cd3cd",
+      "internal/adapters/markdown/renderer.go": "02232577cf2285b4328245a44e6ce1cc3ec0cf8d41e7364bd71203ec92c370d1",
+      "internal/adapters/markdown/spec_store.go": "96df796d46fbb0fe267e92fe7ffa0712b2959e397b18acbb66c6c256f4a60716",
+      "internal/adapters/markdown/spec_store_test.go": "85cbcb038fa4a18bf55c5d222f34019ca10b9f14d27a450027729eb8b7db3f80",
+      "internal/adapters/markdown/update.go": "28a3117d1c705ce7c696f5bf9b1a3efde007c23a9a627a6ee06e5bdee64b062b",
+      "internal/app/complete/complete.go": "8d3c41e45202ecf8bce36c11347bd30ea6baea6dd776859afb29da9de4e4db0e",
+      "internal/app/finalize/finalize.go": "661051e9c36902747ef7c3b2a35a5661250b0f55d275a6d7e9be1b08aba71d66",
+      "internal/app/finalize/finalize_test.go": "132057f23ef46834d40d8d0af3fb4aa48d4b0e0852369146d76cc716ead42855",
+      "internal/app/review/review.go": "ef8dcc8bf1d2d8c7d425552daf4dc251c5625ca1c79f01f72f0c7288551949bc",
+      "internal/app/taskstate/taskstate.go": "dd14d6e66c241757ea1df4256ebf0267a98b3b9fae352537ad3b50c0a54e266a",
+      "internal/app/taskstate/taskstate_test.go": "b101e7d32c011dcbdb849b81e53c2d4445dcb3442335fc2c98c4610d3fbe98d3",
+      "internal/core/reviewgate/projection.go": "8f6272912ac03000b10614e3304b03ae4e41f24d650ff21f59090f5990920666",
+      "internal/core/reviewgate/projection_test.go": "82741810dd0377b539f56a5f5be2bd02fe2d865597684b8a6e25df1750cea218",
+      "internal/core/spec/model.go": "b655051945237c6e89ee43da79c187786badd429ff43dfee0a030884952ac553",
+      "test/e2e/headline_path_test.go": "b5019e9d7262e35eb07db11b78c8b02590b1f71ef97b0f6d62ef6e22dfbe5c93"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/finalize/run.go",
+        "sha256": "195dd925874075f48e62d741480f120bfb7aeeef3f59fe8da62cc27d7ddf3600"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/finalize/run_test.go",
+        "sha256": "015fda9ced5d624b60c910745fd5795f7a9cf2e56a7105a2af24ea7e9ae0c41f"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/jsonstore/session_store.go",
+        "sha256": "be8c3ac9651bec4052b9c2169048091a4f811ca65ed889dab7f4b83a3e1f3ddd"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/parser.go",
+        "sha256": "9f8e7fd84a6d86d2f94ff5251507c2405a10f7e0772f676508639fc8f85cd3cd"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/renderer.go",
+        "sha256": "02232577cf2285b4328245a44e6ce1cc3ec0cf8d41e7364bd71203ec92c370d1"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/spec_store.go",
+        "sha256": "96df796d46fbb0fe267e92fe7ffa0712b2959e397b18acbb66c6c256f4a60716"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/spec_store_test.go",
+        "sha256": "85cbcb038fa4a18bf55c5d222f34019ca10b9f14d27a450027729eb8b7db3f80"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/update.go",
+        "sha256": "28a3117d1c705ce7c696f5bf9b1a3efde007c23a9a627a6ee06e5bdee64b062b"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/complete/complete.go",
+        "sha256": "8d3c41e45202ecf8bce36c11347bd30ea6baea6dd776859afb29da9de4e4db0e"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/finalize/finalize.go",
+        "sha256": "661051e9c36902747ef7c3b2a35a5661250b0f55d275a6d7e9be1b08aba71d66"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/finalize/finalize_test.go",
+        "sha256": "132057f23ef46834d40d8d0af3fb4aa48d4b0e0852369146d76cc716ead42855"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/review.go",
+        "sha256": "ef8dcc8bf1d2d8c7d425552daf4dc251c5625ca1c79f01f72f0c7288551949bc"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/taskstate/taskstate.go",
+        "sha256": "dd14d6e66c241757ea1df4256ebf0267a98b3b9fae352537ad3b50c0a54e266a"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/taskstate/taskstate_test.go",
+        "sha256": "b101e7d32c011dcbdb849b81e53c2d4445dcb3442335fc2c98c4610d3fbe98d3"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/reviewgate/projection.go",
+        "sha256": "8f6272912ac03000b10614e3304b03ae4e41f24d650ff21f59090f5990920666"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/reviewgate/projection_test.go",
+        "sha256": "82741810dd0377b539f56a5f5be2bd02fe2d865597684b8a6e25df1750cea218"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/spec/model.go",
+        "sha256": "b655051945237c6e89ee43da79c187786badd429ff43dfee0a030884952ac553"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "test/e2e/headline_path_test.go",
+        "sha256": "b5019e9d7262e35eb07db11b78c8b02590b1f71ef97b0f6d62ef6e22dfbe5c93"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "finalize-race"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "201ba4f79e0cc033720fee5acf268a566ace9e677d17f81e7c92683ba86dd7ba",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/adapters/markdown ./internal/adapters/jsonstore ./internal/adapters/cli/finalize ./internal/app/finalize ./test/e2e",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "812d7483d0126026d143d6c8ad302dc1e13c385967d2694fd78c8ce6a193abe7"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "internal/adapters/cli/finalize/run.go",
+        "internal/adapters/cli/finalize/run_test.go",
+        "internal/adapters/jsonstore/session_store.go",
+        "internal/adapters/markdown/parser.go",
+        "internal/adapters/markdown/renderer.go",
+        "internal/adapters/markdown/spec_store.go",
+        "internal/adapters/markdown/spec_store_test.go",
+        "internal/adapters/markdown/update.go",
+        "internal/app/complete/complete.go",
+        "internal/app/finalize/finalize.go",
+        "internal/app/finalize/finalize_test.go",
+        "internal/app/review/review.go",
+        "internal/app/taskstate/taskstate.go",
+        "internal/app/taskstate/taskstate_test.go",
+        "internal/core/reviewgate/projection.go",
+        "internal/core/reviewgate/projection_test.go",
+        "internal/core/spec/model.go",
+        "test/e2e/headline_path_test.go"
+      ]
+    },
+    "ledger_head": "320d5f754589d48c1ceb6d1ed00ec9b56728bcc26179e5e61cd86b86a933f317",
+    "minted_at": "2026-12-23T05:14:28Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "j0tymjsBr16zXh3R0mH4cSJsoXjWeh8VM6Cyw2Jt2DYFcFKuC/5DqssCgbkLdF0u/je08PYfnTyHC4ptq4NPAA=="
+  }
+}
