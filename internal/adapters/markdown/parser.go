@@ -1,7 +1,6 @@
 package markdown
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
 	"regexp"
@@ -725,11 +724,11 @@ func parseFrontMatter(lines []string) map[string]string {
 }
 
 func splitLines(text string) []string {
-	scanner := bufio.NewScanner(strings.NewReader(text))
-	scanner.Buffer(make([]byte, 1024), 1024*1024)
 	var lines []string
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
+	for text != "" {
+		line, rest, _ := strings.Cut(text, "\n")
+		lines = append(lines, strings.TrimSuffix(line, "\r"))
+		text = rest
 	}
 	return lines
 }

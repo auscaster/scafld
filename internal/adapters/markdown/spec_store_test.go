@@ -1026,3 +1026,40 @@ func TestInvalidSaveLeavesOriginalSourceIntact(t *testing.T) {
 		t.Fatalf("lost original file: %v", err)
 	}
 }
+
+func TestSaveLongQuotedObservationAndAppendRound(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := Store{Root: t.TempDir()}
+	m := fixtureModel()
+	m.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "in_progress"}}
+	path, err := store.CreateDraft(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := strings.Repeat("a", 1<<19) + "\n" + strings.Repeat("b", 1<<19)
+	m.HardenRounds[0].Status = "needs_revision"
+	m.HardenRounds[0].Observations = []spec.HardenObservation{
+		{Dimension: "design", Result: "blocks", Note: note},
+		{Dimension: "design", Result: "advisory", Note: "next"},
+	}
+	for count := 1; count <= 2; count++ {
+		if err := store.Save(ctx, path, m); err != nil {
+			t.Fatal(err)
+		}
+		m, _, err = store.Load(ctx, m.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(m.HardenRounds) != count {
+			t.Fatalf("expected %d rounds, got %d", count, len(m.HardenRounds))
+		}
+		obs := m.HardenRounds[0].Observations
+		if len(obs) != 2 || obs[0].Note != note || obs[1].Note != "next" {
+			t.Fatal("quoted note or subsequent evidence was truncated")
+		}
+		if count == 1 {
+			m.HardenRounds = append(m.HardenRounds, spec.HardenRound{ID: "round-2", Status: "in_progress"})
+		}
+	}
+}
