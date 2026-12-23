@@ -1,0 +1,107 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "preserve-rounds",
+    "session_id": "preserve-rounds",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "2b39f23c4954dd179252587c9531015931179fa6",
+    "base_commit": "2b39f23c4954dd179252587c9531015931179fa6",
+    "head_commit": "ffeb313390f98ebe73b1094262fea43c0e8e7dc8",
+    "scope": [
+      "internal/adapters/markdown/parser.go",
+      "internal/adapters/markdown/renderer.go",
+      "internal/adapters/markdown/spec_store_test.go",
+      "internal/adapters/markdown/update.go",
+      "internal/app/finalize/finalize.go",
+      "internal/app/finalize/finalize_test.go"
+    ],
+    "tree_sha": "62a60e3bc5022a43688827da2841912c1204eeba",
+    "file_digests": {
+      "internal/adapters/markdown/parser.go": "2ab5a93630b11b062f2ff7226a17b16dda0ca1b2f5c7bdb1219a945231743407",
+      "internal/adapters/markdown/renderer.go": "8480cd147ed18052b5d57f2c1371f90cbbb21a2a52af4cb144c228ec6893df9a",
+      "internal/adapters/markdown/spec_store_test.go": "6538b65c38b9411c5c80d895f356ea17dcfe6c80296938508e9b7b89f15d6970",
+      "internal/adapters/markdown/update.go": "b32323b87aeedaf153523a136f1d456c350f831bcf13752c49d3aba59ae63c3d",
+      "internal/app/finalize/finalize.go": "661051e9c36902747ef7c3b2a35a5661250b0f55d275a6d7e9be1b08aba71d66",
+      "internal/app/finalize/finalize_test.go": "132057f23ef46834d40d8d0af3fb4aa48d4b0e0852369146d76cc716ead42855"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/parser.go",
+        "sha256": "2ab5a93630b11b062f2ff7226a17b16dda0ca1b2f5c7bdb1219a945231743407"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/renderer.go",
+        "sha256": "8480cd147ed18052b5d57f2c1371f90cbbb21a2a52af4cb144c228ec6893df9a"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/spec_store_test.go",
+        "sha256": "6538b65c38b9411c5c80d895f356ea17dcfe6c80296938508e9b7b89f15d6970"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/markdown/update.go",
+        "sha256": "b32323b87aeedaf153523a136f1d456c350f831bcf13752c49d3aba59ae63c3d"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/finalize/finalize.go",
+        "sha256": "661051e9c36902747ef7c3b2a35a5661250b0f55d275a6d7e9be1b08aba71d66"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/finalize/finalize_test.go",
+        "sha256": "132057f23ef46834d40d8d0af3fb4aa48d4b0e0852369146d76cc716ead42855"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "preserve-rounds"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "f5f91098875094cf497c487ee43bdf875e6429ebc4714bd8670d03de76ecab9b",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/adapters/markdown ./internal/app/finalize",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "c709a845bd97360543b20846776c30203178afb9eed65009a59bd3e033a616ce"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "internal/adapters/markdown/parser.go",
+        "internal/adapters/markdown/renderer.go",
+        "internal/adapters/markdown/spec_store_test.go",
+        "internal/adapters/markdown/update.go",
+        "internal/app/finalize/finalize.go",
+        "internal/app/finalize/finalize_test.go"
+      ]
+    },
+    "ledger_head": "8083acfa79aab94eef87fbad94e820ecabd0ae9c93ca544df2af67ba66d972c2",
+    "minted_at": "2026-12-23T03:21:10Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "NJ5DUMcCdCZX9yevcXX9p6XVrrI7TC9/FbLgi4lUYLJUShaVXpW34kVVbEewHemLKiBJwsbUDnW3S5HnWLtBDw=="
+  }
+}
