@@ -1132,3 +1132,12 @@ func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 		t.Fatal("archive lost contract or review evidence")
 	}
 }
+
+func TestDelimitedValuesPreserveContractIdentity(t *testing.T) {
+	t.Parallel()
+	for _, values := range [][]string{nil, {}, {"none"}, {"API\napproval"}, {"a", "b"}} {
+		if decoded := splitCSV(cleanSpecValue(csvValue(values))); !reflect.DeepEqual(values, decoded) {
+			t.Errorf("decoded %#v, expected %#v", decoded, values)
+		}
+	}
+}

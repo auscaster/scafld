@@ -242,8 +242,12 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 }
 
 func csvValue(items []string) string {
-	if len(items) == 0 {
+	if items == nil {
 		return "none"
+	}
+	// The phase digest distinguishes an explicit empty CSV from absence.
+	if len(items) == 0 {
+		return ","
 	}
 	joined := strings.Join(items, ", ")
 	// splitCSV reserves a bare "none" for absence and ignores empty items.
