@@ -47,6 +47,7 @@ type Snapshot struct {
 
 // FileDigest records a present path in the snapshot tree.
 type FileDigest struct {
+	mode   string // Git tree mode plus any nested mode digest
 	Path   string
 	Status string
 	SHA256 string
@@ -279,14 +280,7 @@ func (a Adapter) MaterialSeal(ctx context.Context, scope []string) (revieweviden
 	if err != nil {
 		return reviewevidence.MaterialSeal{}, err
 	}
-	files := make([]reviewevidence.MaterialFile, 0, len(snapshot.FileDigests))
-	for _, file := range snapshot.FileDigests {
-		files = append(files, reviewevidence.MaterialFile{Path: file.Path, SHA256: file.SHA256})
-	}
-	return reviewevidence.MaterialSeal{
-		Scope:  normalized,
-		Digest: reviewevidence.MaterialDigest(normalized, files),
-	}, nil
+	return materialSeal(normalized, snapshot.FileDigests)
 }
 
 // StatusMaterialSeal returns the same material digest shape as MaterialSeal for
@@ -317,13 +311,22 @@ func (a Adapter) StatusMaterialSeal(ctx context.Context, scope []string) (review
 	if err != nil {
 		return reviewevidence.MaterialSeal{}, err
 	}
+	return materialSeal(normalized, digests)
+}
+
+// Both readers use the same sorted tree entries. Preserve mode evidence
+// without changing the content digests used by reviews and receipts.
+func materialSeal(normalized []string, digests []FileDigest) (reviewevidence.MaterialSeal, error) {
+	modes := sha256.New()
 	files := make([]reviewevidence.MaterialFile, 0, len(digests))
 	for _, file := range digests {
+		fmt.Fprintf(modes, "%s\x00%s\x00", file.Path, file.mode)
 		files = append(files, reviewevidence.MaterialFile{Path: file.Path, SHA256: file.SHA256})
 	}
 	return reviewevidence.MaterialSeal{
-		Scope:  normalized,
-		Digest: reviewevidence.MaterialDigest(normalized, files),
+		Scope:      normalized,
+		Digest:     reviewevidence.MaterialDigest(normalized, files),
+		ModeDigest: fmt.Sprintf("%x", modes.Sum(nil)),
 	}, nil
 }
 
@@ -753,6 +756,7 @@ func (a Adapter) fileDigests(ctx context.Context, treeSHA string, statuses map[s
 		return nil, err
 	}
 	type treeEntry struct {
+		mode         string
 		path         string
 		status       string
 		oid          string
@@ -790,7 +794,7 @@ func (a Adapter) fileDigests(ctx context.Context, treeSHA string, statuses map[s
 			seenOIDs[oid] = true
 			blobOIDs = append(blobOIDs, oid)
 		}
-		entries = append(entries, treeEntry{path: path, status: status, oid: oid, gitlink: gitlink, gitlinkScope: gitlinkScope})
+		entries = append(entries, treeEntry{mode: mode, path: path, status: status, oid: oid, gitlink: gitlink, gitlinkScope: gitlinkScope})
 	}
 	blobSums, err := a.blobDigests(ctx, blobOIDs)
 	if err != nil {
@@ -801,7 +805,9 @@ func (a Adapter) fileDigests(ctx context.Context, treeSHA string, statuses map[s
 		sum := ""
 		if entry.gitlink {
 			var err error
-			sum, err = a.gitlinkMaterialDigest(ctx, entry.path, entry.oid, entry.gitlinkScope)
+			var nestedModes string
+			sum, nestedModes, err = a.gitlinkMaterialDigest(ctx, entry.path, entry.oid, entry.gitlinkScope)
+			entry.mode += ":" + nestedModes
 			if err != nil {
 				return nil, err
 			}
@@ -811,7 +817,7 @@ func (a Adapter) fileDigests(ctx context.Context, treeSHA string, statuses map[s
 				return nil, fmt.Errorf("missing blob digest for %s (%s)", entry.path, entry.oid)
 			}
 		}
-		digests = append(digests, FileDigest{Path: entry.path, Status: entry.status, SHA256: sum})
+		digests = append(digests, FileDigest{mode: entry.mode, Path: entry.path, Status: entry.status, SHA256: sum})
 	}
 	sort.Slice(digests, func(i, j int) bool {
 		return digests[i].Path < digests[j].Path
@@ -819,22 +825,22 @@ func (a Adapter) fileDigests(ctx context.Context, treeSHA string, statuses map[s
 	return digests, nil
 }
 
-func (a Adapter) gitlinkMaterialDigest(ctx context.Context, rel string, oid string, scope []string) (string, error) {
+func (a Adapter) gitlinkMaterialDigest(ctx context.Context, rel string, oid string, scope []string) (string, string, error) {
 	h := sha256.New()
 	path := filepath.Join(a.Root, filepath.FromSlash(rel))
 	if _, err := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--git-dir").Output(); err != nil {
 		if len(scope) == 1 && scope[0] == "." {
 			_, _ = io.WriteString(h, "gitlink-oid-v1\x00"+strings.TrimSpace(oid)+"\n")
-			return fmt.Sprintf("%x", h.Sum(nil)), nil
+			return fmt.Sprintf("%x", h.Sum(nil)), "", nil
 		}
-		return "", fmt.Errorf("nested git worktree %s is unavailable for scope %s", rel, strings.Join(scope, ", "))
+		return "", "", fmt.Errorf("nested git worktree %s is unavailable for scope %s", rel, strings.Join(scope, ", "))
 	}
 	seal, err := (Adapter{Root: path}).MaterialSeal(ctx, scope)
 	if err != nil {
-		return "", fmt.Errorf("seal nested git worktree %s: %w", rel, err)
+		return "", "", fmt.Errorf("seal nested git worktree %s: %w", rel, err)
 	}
 	_, _ = io.WriteString(h, "gitlink-material-v2\x00"+seal.Digest+"\n")
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
+	return fmt.Sprintf("%x", h.Sum(nil)), seal.ModeDigest, nil
 }
 
 // blobDigests hashes blobs through one `git cat-file --batch` process instead

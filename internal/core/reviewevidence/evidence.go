@@ -41,8 +41,11 @@ type Provenance struct {
 // MaterialSeal records the reviewed task material independent of Git status.
 // Scope is the normalized path set used to recompute Digest.
 type MaterialSeal struct {
-	Scope  []string
-	Digest string
+	// ModeDigest binds scoped file modes for restoration after a
+	// workspace violation. It is separate from signed content hashes.
+	ModeDigest string
+	Scope      []string
+	Digest     string
 }
 
 // MaterialFile records one present file's content hash under a material scope.

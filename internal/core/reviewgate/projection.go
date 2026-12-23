@@ -398,7 +398,7 @@ func reviewRepairReady(model spec.Model, failed session.Entry, opts Options) boo
 		// Restore every scoped byte. Unrelated edits do not belong to this
 		// decision. A missing current seal cannot prove restoration.
 		if failed.ReviewedMaterialDigest != "" {
-			return len(failed.ReviewedScope) > 0 && opts.HasMaterialSeal && opts.MaterialSeal.Digest == failed.ReviewedMaterialDigest
+			return len(failed.ReviewedScope) > 0 && opts.HasMaterialSeal && opts.MaterialSeal.Digest == failed.ReviewedMaterialDigest && opts.MaterialSeal.ModeDigest == failed.EvidenceDigest
 		}
 		before := WorkspaceSeal{Head: failed.ReviewedHead, Dirty: failed.ReviewedDirty, Diff: failed.ReviewedDiff}
 		return opts.HasWorkspaceSeal && before.Head != "" && before.Diff != "" && opts.WorkspaceSeal == before
@@ -539,6 +539,7 @@ func FailedAttemptEntry(attempt Attempt, reason string, diagnosticPath string) s
 	entry := closeAttemptEntry(attempt, AttemptStatusFailed, reason, diagnosticPath)
 	entry.CanonicalResponseSHA256 = attempt.Entry.CanonicalResponseSHA256
 	entry.ReviewPacket = attempt.Entry.ReviewPacket
+	entry.EvidenceDigest = attempt.Entry.EvidenceDigest
 	return entry
 }
 

@@ -287,6 +287,7 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 			// Do not replace earlier evidence with an incomplete review.
 			// The mutation also disqualifies the response from recovery.
 			failure = "workspace_mutation: " + failure
+			attempt.Entry.EvidenceDigest = preReviewMaterial.ModeDigest
 			if len(scope) == 0 {
 				// An unscoped mutation may include a previously absent file.
 				attempt.ReviewedScope, attempt.ReviewedMaterialDigest = nil, ""

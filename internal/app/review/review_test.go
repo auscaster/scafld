@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	gitadapter "github.com/nilstate/scafld/v2/internal/adapters/git"
 	"github.com/nilstate/scafld/v2/internal/app/packetrepair"
 	"github.com/nilstate/scafld/v2/internal/app/specsource"
 	"github.com/nilstate/scafld/v2/internal/core/acceptance"
@@ -2131,5 +2134,82 @@ func TestIncompleteMutationRequiresRepairBeforeRetry(t *testing.T) {
 		if state.Kind != reviewgate.KindReviewStaleAfterWorkspace {
 			t.Fatalf("%s remained valid after %s changed: %s", state.Kind, path, state.Actual)
 		}
+	}
+}
+
+func TestInterruptedReviewRequiresExecutableRestoration(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix executable bits")
+	}
+	t.Parallel()
+	root := t.TempDir()
+	script := filepath.Join(root, "check.sh")
+	git := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("config", "core.filemode", "true")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(script, 0755); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "check.sh")
+	git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+	ws := gitadapter.Adapter{Root: root}
+	model := spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}
+	specs := &fakeSpecs{model: model}
+	build := session.Entry{Type: "build", Status: string(spec.StatusReview)}
+	sessions := &fakeSessions{ledger: session.New("task", "now").WithEntry(session.Entry{Type: "review", Status: corereview.VerdictFail, ReviewPacket: corereview.EncodeDossier(blockingDossier("prior", "lost write"))}).WithEntry(build)}
+	in := Input{TaskID: "task", ReviewScope: []string{"check.sh", "file.go"}, MinAttackAngles: 2}
+	ctx := context.Background()
+	_, err := RunWithInput(ctx, specs, sessions, ws, providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
+		if err := os.Chmod(script, 0644); err != nil {
+			t.Fatal(err)
+		}
+		return passingDossierWithMode(corereview.ModeVerify), nil
+	}), fakeClock{}, in)
+	if !errors.Is(err, corereview.ErrInvalidDossier) {
+		t.Fatal(err)
+	}
+	failed := latestReviewAttemptEntry(t, sessions.ledger, "failed")
+	if failed.EvidenceDigest == "" || failed.ReviewPacket == "" {
+		t.Fatal("missing mode guard")
+	}
+	sessions.ledger = sessions.ledger.WithEntry(build)
+	status, err := ws.StatusMaterialSeal(ctx, in.ReviewScope)
+	if err != nil || status.Digest != failed.ReviewedMaterialDigest || status.ModeDigest == failed.EvidenceDigest {
+		t.Fatalf("mode-only change: %+v %v", status, err)
+	}
+	for _, force := range []bool{false, true} {
+		retry := in
+		retry.ForceReview, retry.Reason = force, "retry after build"
+		_, err = RunWithInput(ctx, specs, sessions, ws, providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
+			t.Fatal("retry before restoring mode")
+			return corereview.Dossier{}, nil
+		}), fakeClock{}, retry)
+		if err == nil {
+			t.Fatal("accepted outstanding mode change")
+		}
+	}
+	if err := os.Chmod(script, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("unrelated\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sessions.ledger = sessions.ledger.WithEntry(build)
+	packet := passingDossierWithAttackCount(2)
+	packet.Mode = corereview.ModeVerify
+	p := &promptProvider{packet: packet}
+	out, err := RunWithInput(ctx, specs, sessions, ws, p, fakeClock{}, in)
+	if err != nil || out.Verdict != corereview.VerdictPass || !strings.Contains(p.req.Prompt, "lost write") {
+		t.Fatalf("retry: %+v %v", out, err)
 	}
 }
