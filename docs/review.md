@@ -218,8 +218,10 @@ Discovery and requests without known blockers retain the normal minimum.
 When there is no repair to verify, check the approved scope for material failures.
 A new approval or workspace baseline starts a new review scope. The host
 records workspace mutations separately from the reviewer's own limits.
-After a mutation and an incomplete response, correct the changed files and
-rebuild before retrying. The prior independent findings remain in scope.
+If a reviewer changes the workspace and returns an incomplete response,
+restore the reviewed files and rebuild. Unrelated edits outside the sealed
+scope can stay. Without a scoped seal, restore the original workspace.
+A forced rerun cannot clear this guard. The earlier findings remain in scope.
 
 Packet recovery checks the normalized decision and evidence against the digest
 recorded on the failed attempt and enforces its original limits. Editing the

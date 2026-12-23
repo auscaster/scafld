@@ -248,14 +248,13 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 			state.PriorFailedDossier = repair.Dossier
 			state.HasPriorFailedDossier = repair.HasDossier
 			state.BlockerFingerprints = reviewFindingFingerprints(repair.Dossier.Findings)
-			if !reviewRepairEvidenceChanged(model, repair.ReviewEntry, opts) {
+			if !reviewRepairReady(model, repair.ReviewEntry, opts) {
+				if isGuardFailure(repair.ReviewEntry) {
+					return blockedUntilBuild(state)
+				}
 				state.Kind = KindReviewNeedsOperatorDecision
 				state.Reason = "review rerun needs material repair or operator decision"
 				state.Actual = "latest build evidence is newer, but task material and spec match the failed review"
-				if isGuardFailure(repair.ReviewEntry) {
-					state.Reason = "restore the pre-review workspace and rebuild before retrying"
-					state.Actual = "the original workspace or contract has not been verified"
-				}
 				state.Evidence = []string{EntryReference(repair.RepairEntry), EntryReference(repair.ReviewEntry)}
 				state.Blockers = reviewFindingSummaries(repair.Dossier.Findings)
 				state.CanStartReview = false
@@ -333,11 +332,11 @@ func ReviewRerunMaterialScope(ledger session.Session) []string {
 	return nonEmptySlice(repair.ReviewEntry.ReviewedScope)
 }
 
-// NeedsWorkspaceRestore reports whether a repair build follows an interrupted
-// review that changed the workspace.
+// NeedsWorkspaceRestore reports whether restoration requires the full
+// workspace seal because the interrupted review had no scoped seal.
 func NeedsWorkspaceRestore(ledger session.Session) bool {
 	repair, ok := latestReviewRepairWindow(ledger)
-	return ok && isGuardFailure(repair.ReviewEntry)
+	return ok && isGuardFailure(repair.ReviewEntry) && repair.ReviewEntry.ReviewedMaterialDigest == ""
 }
 
 // A failed attempt can carry a host guard finding. It blocks retries
@@ -350,6 +349,10 @@ func blockedUntilBuild(state State) State {
 	state.Kind = KindReviewFailed
 	state.Reason = "review verdict fail"
 	state.Actual = "review verdict fail"
+	if isGuardFailure(state.LatestReview) {
+		state.Reason = "restore the pre-review files and rebuild before retrying"
+		state.Actual = "restoration and a new build have not been verified"
+	}
 	state.Evidence = []string{EntryReference(state.LatestReview)}
 	state.Blockers = reviewFindingSummaries(state.Dossier.Findings)
 	state.CanStartReview = false
@@ -387,14 +390,18 @@ foundRepair:
 	return reviewRepairWindow{RepairEntry: repairEntry, ReviewEntry: entry, Dossier: dossier, HasDossier: ok}, true
 }
 
-func reviewRepairEvidenceChanged(model spec.Model, failed session.Entry, opts Options) bool {
+func reviewRepairReady(model spec.Model, failed session.Entry, opts Options) bool {
 	if isGuardFailure(failed) {
-		// A different digest alone could leave other mutations in place.
-		// Require the original pre-review workspace and contract.
+		if failed.ReviewedSpec == "" || spec.ContractDigest(model) != failed.ReviewedSpec {
+			return false
+		}
+		// Restore every scoped byte. Unrelated edits do not belong to this
+		// decision. A missing current seal cannot prove restoration.
+		if failed.ReviewedMaterialDigest != "" {
+			return len(failed.ReviewedScope) > 0 && opts.HasMaterialSeal && opts.MaterialSeal.Digest == failed.ReviewedMaterialDigest
+		}
 		before := WorkspaceSeal{Head: failed.ReviewedHead, Dirty: failed.ReviewedDirty, Diff: failed.ReviewedDiff}
-		return opts.HasWorkspaceSeal && before.Head != "" && before.Diff != "" && opts.WorkspaceSeal == before &&
-			spec.ContractDigest(model) == failed.ReviewedSpec &&
-			(failed.ReviewedMaterialDigest == "" || (opts.HasMaterialSeal && opts.MaterialSeal.Digest == failed.ReviewedMaterialDigest))
+		return opts.HasWorkspaceSeal && before.Head != "" && before.Diff != "" && opts.WorkspaceSeal == before
 	}
 	recordedSpec := strings.TrimSpace(failed.ReviewedSpec)
 	if recordedSpec == "" {

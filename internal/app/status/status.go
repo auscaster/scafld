@@ -664,10 +664,10 @@ func repairContract(model spec.Model, ledger session.Session, state reviewgate.S
 			return &gate.Failure{
 				Gate:     "review",
 				Status:   string(model.Status),
-				Reason:   "review verdict fail",
+				Reason:   state.Reason,
 				Evidence: nonEmptyStrings(state.Evidence, latestReviewEvidence(ledger)),
 				Expected: "review verdict pass",
-				Actual:   "review verdict fail",
+				Actual:   state.Actual,
 				Blockers: reviewFindingSummaries(review.Findings),
 				Next:     "scafld handoff " + model.TaskID,
 			}

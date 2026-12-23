@@ -2066,12 +2066,18 @@ func TestIncompleteMutationRequiresRepairBeforeRetry(t *testing.T) {
 	if _, err = RunWithInput(context.Background(), specs, sessions, partial, blocked, fakeClock{}, input); err == nil {
 		t.Fatal("partial restoration allowed")
 	}
+	forced := input
+	forced.ForceReview, forced.Reason = true, "rerun after build"
+	if _, err = RunWithInput(context.Background(), specs, sessions, partial, blocked, fakeClock{}, forced); err == nil {
+		t.Fatal("forced partial restoration allowed")
+	}
 	sessions.ledger = sessions.ledger.WithEntry(build)
 	beforeRetry := sessions.ledger
 	packet := passingDossierWithAttackCount(2)
 	packet.Mode = corereview.ModeVerify
 	provider := &promptProvider{packet: packet}
-	out, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), provider, fakeClock{}, input)
+	ambient := &fakeWorkspace{snapshots: [][]string{{"?? updated README.md"}, {"?? updated README.md"}}}
+	out, err := RunWithInput(context.Background(), specs, sessions, ambient, provider, fakeClock{}, input)
 	if err != nil || out.Verdict != corereview.VerdictPass || out.Budget.MinAttackAngles != 2 || !strings.Contains(provider.req.Prompt, "lost write") {
 		t.Fatalf("lost prior review on successful repair: %+v %v", out, err)
 	}

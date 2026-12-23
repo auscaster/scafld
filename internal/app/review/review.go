@@ -287,6 +287,10 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 			// Do not replace earlier evidence with an incomplete review.
 			// The mutation also disqualifies the response from recovery.
 			failure = "workspace_mutation: " + failure
+			if len(scope) == 0 {
+				// An unscoped mutation may include a previously absent file.
+				attempt.ReviewedScope, attempt.ReviewedMaterialDigest = nil, ""
+			}
 			guard := workspaceMutationFinding(mutated)
 			err = fmt.Errorf("%w (%s)", err, guard.Evidence)
 			// The failed attempt retains a host finding, never an accepted
@@ -345,7 +349,14 @@ func preflightReviewStart(ctx context.Context, sessions SessionStore, model spec
 			return ledger, fmt.Errorf("abandon stale review attempt: %w", err)
 		}
 		return updated, nil
-	case reviewgate.KindAttemptRunning, reviewgate.KindReviewFailed:
+	case reviewgate.KindReviewFailed:
+		// A repair build exists, but preflight has no current material.
+		// The start transaction checks it before invoking the provider.
+		if state.HasPriorFailedReview {
+			return ledger, nil
+		}
+		return ledger, reviewStartError(model, state)
+	case reviewgate.KindAttemptRunning:
 		return ledger, reviewStartError(model, state)
 	default:
 		return ledger, nil
