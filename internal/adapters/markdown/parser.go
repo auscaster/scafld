@@ -64,6 +64,7 @@ type parser struct {
 	criterion         *spec.Criterion
 	reviewFinding     *corereview.Finding
 	hardenRound       *spec.HardenRound
+	roundStarts       []int
 	hardenObservation *spec.HardenObservation
 	phaseField        string
 	hardenField       string
@@ -90,7 +91,7 @@ func newParser(front map[string]string) *parser {
 
 func (p *parser) parseBody(lines []string) error {
 	inFence := false
-	for _, line := range lines {
+	for i, line := range lines {
 		if strings.HasPrefix(line, "```") {
 			inFence = !inFence
 		}
@@ -104,7 +105,11 @@ func (p *parser) parseBody(lines []string) error {
 		if handled {
 			continue
 		}
+		before := len(p.model.HardenRounds)
 		p.handleLine(line)
+		if len(p.model.HardenRounds) > before {
+			p.roundStarts = append(p.roundStarts, i)
+		}
 	}
 	if inFence {
 		return fmt.Errorf("%w: unclosed code fence", ErrMalformedMarkdown)

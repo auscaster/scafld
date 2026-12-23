@@ -898,9 +898,64 @@ func TestNextRoundRetainsMultipleObservationsPerDimension(t *testing.T) {
 	if err != nil || !strings.Contains(string(finished), "### round-1"+strings.TrimRight(first, "\n")+"\n\n### round-2") {
 		t.Fatalf("finishing later round changed prior history: %v", err)
 	}
+	loaded, _, err = store.Load(ctx, model.TaskID)
+	if err != nil || len(loaded.HardenRounds) != 2 || loaded.HardenRounds[1].ID != "round-2" || loaded.HardenRounds[1].Status != "passed" || len(loaded.HardenRounds[0].Observations) != 2 {
+		t.Fatalf("closing save did not advance the latest round: %+v %v", loaded.HardenRounds, err)
+	}
 	for i, want := range model.HardenRounds[0].Observations {
 		if got := loaded.HardenRounds[0].Observations[i]; got != want {
 			t.Errorf("observation %d = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
+func TestSaveRoundBoundariesComeFromOriginalMarkdown(t *testing.T) {
+	t.Parallel()
+	for _, prior := range []string{
+		"- round-1: passed\n- round-2: error",
+		"### round-1\nStatus: needs_revision\nObservations:\n- design\n  - Note: \"Example:\\n### round-2\"",
+		"### round-1\nStatus: needs_revision\nObservations:\n- design\n  - Note: \"Example:\\n### Details\"",
+		"### round-1\nStatus: needs_revision\nObservations:\n- design\n  - Note: \"Example:\\n## Planning Log\"",
+	} {
+		ctx := context.Background()
+		store := Store{Root: t.TempDir()}
+		m := fixtureModel()
+		path, err := store.CreateDraft(ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := strings.Replace(string(Render(m)), "## Harden Rounds\n\n- none", "## Harden Rounds\n\n"+prior, 1)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		current, _, err := store.Load(ctx, m.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := len(current.HardenRounds)
+		id := "round-2"
+		if strings.HasPrefix(prior, "- ") {
+			id = "round-3"
+			if n != 2 {
+				t.Fatal("lost legacy rounds")
+			}
+		} else if n != 1 {
+			t.Fatal("lost quoted note")
+		}
+		current.HardenRounds = append(current.HardenRounds, spec.HardenRound{ID: id})
+		for _, status := range []string{"in_progress", "passed"} {
+			current.HardenRounds[n].Status = status
+			if err := store.Save(ctx, path, current); err != nil {
+				t.Fatal(err)
+			}
+			current, _, err = store.Load(ctx, m.TaskID)
+			if err != nil || len(current.HardenRounds) != n+1 || current.HardenRounds[n].ID != id || current.HardenRounds[n].Status != status {
+				t.Fatalf("unexpected %s result: %+v %v", status, current.HardenRounds, err)
+			}
+			saved, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(saved), prior+"\n\n### "+id) {
+				t.Fatalf("historical bytes changed for %q", prior)
+			}
 		}
 	}
 }

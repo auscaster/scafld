@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/spec"
@@ -15,6 +16,10 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 	if err != nil {
 		return nil, err
 	}
+	// The normalized model can contain decoded quotes, newlines and
+	// headings. Never reparse rendered historic values as document structure.
+	oldRounds, newRounds := previous.HardenRounds, next.HardenRounds
+	previous.HardenRounds, next.HardenRounds = nil, nil
 	previousDoc, err := splitDocument(string(Render(previous)))
 	if err != nil {
 		return nil, err
@@ -29,6 +34,14 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 			replacements[key] = nextSegment
 		}
 	}
+	if !reflect.DeepEqual(oldRounds, newRounds) {
+		const key = "section:harden rounds"
+		merged, err := mergeRoundHistory(currentDoc.segments[key], oldRounds, newRounds)
+		if err != nil {
+			return nil, err
+		}
+		replacements[key] = merged
+	}
 	if len(replacements) == 0 {
 		return current, nil
 	}
@@ -37,14 +50,6 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 	for _, key := range currentDoc.order {
 		seen[key] = true
 		if replacement, ok := replacements[key]; ok {
-			if key == "section:harden rounds" && len(previous.HardenRounds) > 0 {
-				merged, err := mergeRoundHistory(currentDoc.segments[key], replacement, previous.HardenRounds, next.HardenRounds)
-				if err != nil {
-					return nil, err
-				}
-				b.WriteString(merged)
-				continue
-			}
 			if strings.HasPrefix(key, "phase:") {
 				if merged, ok := mergeLiteratePhaseSegment(currentDoc.segments[key], replacement); ok {
 					b.WriteString(merged)
@@ -315,53 +320,36 @@ func upsertPhaseStatus(segment string, status string) string {
 
 // Preserve source bytes of the unchanged prefix when appending or
 // completing a round. Re-rendering earlier records loses native quoting.
-func mergeRoundHistory(source, replacement string, previous, next []spec.HardenRound) (string, error) {
-	unchanged := 0
-	for unchanged < len(previous) && unchanged < len(next) {
-		var a, b strings.Builder
-		renderHardenRound(&a, previous[unchanged])
-		renderHardenRound(&b, next[unchanged])
-		if a.String() != b.String() {
-			break
-		}
-		unchanged++
+func mergeRoundHistory(source string, previous, next []spec.HardenRound) (string, error) {
+	first := 0
+	for first < len(previous) && first < len(next) && reflect.DeepEqual(previous[first], next[first]) {
+		first++
 	}
-	if unchanged == 0 || unchanged >= len(next) {
-		return replacement, nil
-	}
-	boundary := func(text string, rounds []spec.HardenRound) (int, error) {
-		if unchanged == len(rounds) {
-			return len(text), nil
-		}
-		fenced := false
-		index := 0
-		for _, line := range spanLines(text) {
-			if strings.HasPrefix(line.text, "```") {
-				fenced = !fenced
-				continue
+	var b strings.Builder
+	if first == 0 {
+		b.WriteString("## Harden Rounds\n\n")
+	} else {
+		end := len(source)
+		if first < len(previous) {
+			// Reuse the native grammar for legacy bullets, headings and fences.
+			p := newParser(nil)
+			if err := p.parseBody(splitLines(source)); err != nil {
+				return "", err
 			}
-			if fenced {
-				continue
+			if len(p.roundStarts) != len(previous) {
+				return "", fmt.Errorf("%w: cannot identify hardening round boundary", ErrMalformedMarkdown)
 			}
-			if strings.HasPrefix(line.text, "### ") {
-				if index == unchanged && strings.TrimSpace(line.text[4:]) == rounds[index].ID {
-					return line.start, nil
-				}
-				index++
-			} else if index == 0 && strings.HasPrefix(line.text, "- ") && strings.Contains(line.text, ":") {
-				// The native reader also accepts a legacy first round bullet.
-				index++
-			}
+			end = spanLines(source)[p.roundStarts[first]].start
 		}
-		return 0, fmt.Errorf("%w: cannot identify hardening round boundary", ErrMalformedMarkdown)
+		b.WriteString(strings.TrimRight(source[:end], "\r\n"))
+		b.WriteString("\n\n")
 	}
-	oldEnd, err := boundary(source, previous)
-	if err != nil {
-		return "", err
+	if len(next) == 0 {
+		b.WriteString("- none\n")
 	}
-	newStart, err := boundary(replacement, next)
-	if err != nil {
-		return "", err
+	for _, round := range next[first:] {
+		renderHardenRound(&b, round)
 	}
-	return strings.TrimRight(source[:oldEnd], "\r\n") + "\n\n" + replacement[newStart:], nil
+	b.WriteString("\n")
+	return b.String(), nil
 }
