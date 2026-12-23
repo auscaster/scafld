@@ -845,3 +845,299 @@ func fixtureModel() spec.Model {
 		Metadata: map[string]string{},
 	}
 }
+
+func TestNextRoundRetainsMultipleObservationsPerDimension(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := Store{Root: t.TempDir()}
+	model := fixtureModel()
+	model.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "needs_revision", Shape: spec.HardenShape{SharedOwner: "lib/queue"}, Observations: []spec.HardenObservation{
+		{Dimension: "design", Result: "blocks", Anchor: "spec_gap:Scope", Note: "First decision.", Status: "open"},
+		{Dimension: "design", Result: "advisory", Anchor: "spec_gap:Risks", Note: "Second decision."},
+	}}}
+	path, err := store.CreateDraft(ctx, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Existing source may use the adapter's alternate quote syntax.
+	initial = []byte(strings.Replace(string(initial), "Shared owner: lib/queue", "Shared owner: `lib/queue`", 1))
+	if err := os.WriteFile(path, initial, 0600); err != nil {
+		t.Fatal(err)
+	}
+	current, _, err := store.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.HardenRounds = append(current.HardenRounds, spec.HardenRound{ID: "round-2", Status: "in_progress"})
+	if err := store.Save(ctx, path, current); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, first, found := strings.Cut(string(initial), "### round-1")
+	first, _, _ = strings.Cut(first, "## Planning Log")
+	if !found || strings.TrimSpace(first) == "" || !strings.Contains(string(saved), "### round-1"+strings.TrimRight(first, "\n")+"\n\n### round-2") {
+		t.Fatalf("second save altered the recorded first round: %q saved %q", first, strings.Split(string(saved), "## Harden Rounds")[1])
+	}
+	loaded, _, err := store.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.HardenRounds) != 2 || len(loaded.HardenRounds[0].Observations) != 2 {
+		t.Fatalf("observations lost on reload: %+v", loaded.HardenRounds)
+	}
+	if !strings.Contains(first, "Shared owner: `lib/queue`") {
+		t.Fatal("missing quoted source fixture")
+	}
+	loaded.HardenRounds[1].Status = "passed"
+	if err := store.Save(ctx, path, loaded); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(finished), "### round-1"+strings.TrimRight(first, "\n")+"\n\n### round-2") {
+		t.Fatalf("finishing later round changed prior history: %v", err)
+	}
+	loaded, _, err = store.Load(ctx, model.TaskID)
+	if err != nil || len(loaded.HardenRounds) != 2 || loaded.HardenRounds[1].ID != "round-2" || loaded.HardenRounds[1].Status != "passed" || len(loaded.HardenRounds[0].Observations) != 2 {
+		t.Fatalf("closing save did not advance the latest round: %+v %v", loaded.HardenRounds, err)
+	}
+	for i, want := range model.HardenRounds[0].Observations {
+		if got := loaded.HardenRounds[0].Observations[i]; got != want {
+			t.Errorf("observation %d = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
+func TestSaveRoundBoundariesComeFromOriginalMarkdown(t *testing.T) {
+	t.Parallel()
+	for _, prior := range []string{
+		"- round-1: passed\n- round-2: error",
+		"### round-1\nStatus: needs_revision\nObservations:\n- design\n  - Note: \"Example:\\n### round-2\"",
+		"### round-1\nStatus: needs_revision\nObservations:\n- design\n  - Note: \"Example:\\n### Details\"",
+		"### round-1\nStatus: needs_revision\nObservations:\n- design\n  - Note: \"Example:\\n## Planning Log\"",
+	} {
+		ctx := context.Background()
+		store := Store{Root: t.TempDir()}
+		m := fixtureModel()
+		path, err := store.CreateDraft(ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := strings.Replace(string(Render(m)), "## Harden Rounds\n\n- none", "## Harden Rounds\n\n"+prior, 1)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		current, _, err := store.Load(ctx, m.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := len(current.HardenRounds)
+		id := "round-2"
+		if strings.HasPrefix(prior, "- ") {
+			id = "round-3"
+			if n != 2 {
+				t.Fatal("lost legacy rounds")
+			}
+		} else if n != 1 {
+			t.Fatal("lost quoted note")
+		}
+		current.HardenRounds = append(current.HardenRounds, spec.HardenRound{ID: id})
+		for _, status := range []string{"in_progress", "passed"} {
+			current.HardenRounds[n].Status = status
+			if err := store.Save(ctx, path, current); err != nil {
+				t.Fatal(err)
+			}
+			current, _, err = store.Load(ctx, m.TaskID)
+			if err != nil || len(current.HardenRounds) != n+1 || current.HardenRounds[n].ID != id || current.HardenRounds[n].Status != status {
+				t.Fatalf("unexpected %s result: %+v %v", status, current.HardenRounds, err)
+			}
+			saved, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(saved), prior+"\n\n### "+id) {
+				t.Fatalf("historical bytes changed for %q", prior)
+			}
+		}
+	}
+}
+
+func TestClosingRoundEncodesEvidenceAsData(t *testing.T) {
+	t.Parallel()
+	for _, note := range []string{"Example:\n## Planning Log", "Example:\n```go", "Example:\r\n### round-7", "Example:\n  - Status: open", "Example:\n- design", "Example:\n# issue", "Example:\n## Harden Rounds"} {
+		ctx := context.Background()
+		store := Store{Root: t.TempDir()}
+		m := fixtureModel()
+		m.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "needs_revision"}, {ID: "round-2", Status: "in_progress"}}
+		path, err := store.CreateDraft(ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded, _, err := store.Load(ctx, m.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest := &loaded.HardenRounds[1]
+		latest.Status = "passed"
+		latest.Summary = note
+		latest.Shape.TrueShape = note
+		latest.Shape.AdapterBoundaries = []string{"one", note}
+		latest.Observations = []spec.HardenObservation{{Dimension: "design", Anchor: "spec_gap:Scope", Note: note, Result: "advisory", Recommended: note}}
+		if err := store.Save(ctx, path, loaded); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, _, err := store.Load(ctx, m.TaskID)
+		if err != nil || len(reloaded.HardenRounds) != 2 {
+			t.Fatalf("invalid save: %v", err)
+		}
+		got := reloaded.HardenRounds[1]
+		if got.Status != "passed" || got.Summary != note || got.Shape.TrueShape != note || len(got.Shape.AdapterBoundaries) != 2 || got.Shape.AdapterBoundaries[1] != note || len(got.Observations) != 1 || got.Observations[0] != latest.Observations[0] {
+			t.Fatalf("changed provider evidence: %+v", got)
+		}
+		reloaded.HardenRounds = append(reloaded.HardenRounds, spec.HardenRound{ID: "round-3", Status: "in_progress"})
+		if err := store.Save(ctx, path, reloaded); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInvalidSaveLeavesOriginalSourceIntact(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := Store{Root: t.TempDir()}
+	m := fixtureModel()
+	path, err := store.CreateDraft(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.HardenRounds = []spec.HardenRound{{ID: "round-1\n## Planning Log", Status: "in_progress"}}
+	if err := store.Save(ctx, path, m); err == nil {
+		t.Fatal("committed malformed round")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || string(original) != string(current) {
+		t.Fatalf("lost original file: %v", err)
+	}
+}
+
+func TestSaveLongQuotedObservationAndAppendRound(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := Store{Root: t.TempDir()}
+	m := fixtureModel()
+	m.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "in_progress"}}
+	path, err := store.CreateDraft(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := strings.Repeat("a", 1<<19) + "\n" + strings.Repeat("b", 1<<19)
+	m.HardenRounds[0].Status = "needs_revision"
+	m.HardenRounds[0].Observations = []spec.HardenObservation{
+		{Dimension: "design", Result: "blocks", Note: note},
+		{Dimension: "design", Result: "advisory", Note: "next"},
+	}
+	for count := 1; count <= 2; count++ {
+		if err := store.Save(ctx, path, m); err != nil {
+			t.Fatal(err)
+		}
+		m, _, err = store.Load(ctx, m.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(m.HardenRounds) != count {
+			t.Fatalf("expected %d rounds, got %d", count, len(m.HardenRounds))
+		}
+		obs := m.HardenRounds[0].Observations
+		if len(obs) != 2 || obs[0].Note != note || obs[1].Note != "next" {
+			t.Fatal("quoted note or subsequent evidence was truncated")
+		}
+		if count == 1 {
+			m.HardenRounds = append(m.HardenRounds, spec.HardenRound{ID: "round-2", Status: "in_progress"})
+		}
+	}
+}
+
+func TestArchivePreservesPhaseAndMultilineReview(t *testing.T) {
+	model := fixtureModel()
+	model.Phases[0].Objective = ""
+	source := strings.Replace(string(Render(model)), "Objective: Complete this phase.\n\n", "", 1)
+	original, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Phases[0].Status = "completed"
+	next.Status = spec.StatusCompleted
+	next.Review.Summary = "Checked the example.\n## Planning Log"
+	data, err := updateSpecMarkdown([]byte(source), original, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archived, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.ContractDigest(archived) != spec.ContractDigest(original) || archived.Review.Summary != next.Review.Summary || archived.Phases[0].Objective != "" {
+		t.Fatalf("archive changed objective %q or review %q", archived.Phases[0].Objective, archived.Review.Summary)
+	}
+}
+
+func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
+	m := fixtureModel()
+	m.Size = ""
+	m.RiskLevel = ""
+	source := strings.Replace(string(Render(m)), "## Phase 1:", "## Phase 01:", 1)
+	c := m.Phases[0].Acceptance[0]
+	source = strings.Replace(source, "Profile: standard", "", 1)
+	source = strings.Replace(source, "Dependencies: none", `Dependencies: "none\n"`, 1)
+	source = strings.Replace(source, " - "+c.Title+"\n", " -\n", 1)
+	source = strings.Replace(source, "Command: `"+c.Command+"`", `Command: "true\ntrue"`, 1)
+	before, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = before.Phases[0].Acceptance[0]
+	if c.Command != "true\ntrue" || c.Title != "" || before.Acceptance.ValidationProfile != "" {
+		t.Fatalf("unexpected fixture: %+v", c)
+	}
+	next, err := Parse([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Status = spec.StatusCompleted
+	next.Phases[0].Acceptance[0].Status = "pass"
+	next.Phases[0].Status = "completed"
+	next.Review.Normalizations = []string{"checked\n## Planning Log\ncontinued"}
+	next.Review.AttackLog = []corereview.AttackLogEntry{{Target: "phase", Attack: "proof", Result: corereview.AttackResultClean, Notes: "OK\n## Planning Log\nMore text"}}
+	next.Review.Findings = []corereview.Finding{{ID: "first\n## Planning Log\nlast`", Summary: "Read only", Evidence: "A\n## Planning Log", Impact: "B\n## Review"}}
+	got, err := updateSpecMarkdown([]byte(source), before, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archived, err := Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(archived.Review.Normalizations, next.Review.Normalizations) || !reflect.DeepEqual(archived.Phases[0].Dependencies, []string{"none"}) || spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].ID != next.Review.Findings[0].ID || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
+		t.Fatal("archive lost contract or review evidence")
+	}
+}
+
+func TestDelimitedValuesPreserveContractIdentity(t *testing.T) {
+	t.Parallel()
+	for _, values := range [][]string{nil, {}, {"none"}, {"API\napproval"}, {"a", "b"}} {
+		if decoded := splitCSV(cleanSpecValue(csvValue(values))); !reflect.DeepEqual(values, decoded) {
+			t.Errorf("decoded %#v, expected %#v", decoded, values)
+		}
+	}
+}

@@ -36,6 +36,12 @@ func (s Store) root() string {
 
 // CreateDraft writes model as a new draft spec and returns its path.
 func (s Store) CreateDraft(ctx context.Context, model spec.Model) (string, error) {
+	if model.Size == "" {
+		model.Size = "medium"
+	}
+	if model.RiskLevel == "" {
+		model.RiskLevel = "medium"
+	}
 	path := filepath.Join(s.root(), ".scafld", "specs", "drafts", model.TaskID+".md")
 	if _, err := os.Stat(path); err == nil {
 		return "", fmt.Errorf("%w: %s", ErrSpecExists, path)
@@ -48,6 +54,12 @@ func (s Store) CreateDraft(ctx context.Context, model spec.Model) (string, error
 // Save writes model to an existing spec path.
 func (s Store) Save(ctx context.Context, path string, model spec.Model) error {
 	return updateSpec(ctx, s.root(), path, model)
+}
+
+// IsArchived checks the location of a resolved spec. A completed status
+// by itself does not mean that the source has left the live directory.
+func (s Store) IsArchived(path string) bool {
+	return samePath(filepath.Dir(filepath.Dir(path)), filepath.Join(s.root(), ".scafld", "specs", "archive"))
 }
 
 // Load finds, parses, and returns a spec by task ID. Loading is read-only:

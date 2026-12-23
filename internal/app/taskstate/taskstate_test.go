@@ -16,6 +16,15 @@ type fakeSpecs struct {
 
 func (f fakeSpecs) List(context.Context) ([]spec.Record, error) { return f.records, f.err }
 
+func (f fakeSpecs) Load(_ context.Context, id string) (spec.Model, string, error) {
+	for _, r := range f.records {
+		if r.TaskID == id {
+			return spec.Model{TaskID: id, Status: r.Status}, "", nil
+		}
+	}
+	return spec.Model{}, "", errors.New("missing source")
+}
+
 type fakeSessions struct {
 	ledgers map[string]session.Session
 }
@@ -47,19 +56,23 @@ func TestCurrentExcludesTerminalSpecs(t *testing.T) {
 func TestReadyForFinalizeRequiresPassingReviewEvidence(t *testing.T) {
 	t.Parallel()
 
+	legacy := session.New("unbound", "now").
+		WithEntry(session.Entry{Type: "review_override", Status: "accepted", Provider: "human", Reason: "operator checked"}).
+		WithEntry(session.Entry{Type: "review", Status: "pass", Provider: "human"})
 	passing := session.New("ready", "now").
 		WithEntry(session.Entry{Type: "review_override", Status: "accepted", Provider: "human", Reason: "operator reviewed the acceptance evidence"}).
-		WithEntry(session.Entry{Type: "review", Status: "pass", Provider: "human"})
+		WithEntry(session.Entry{Type: "review", Status: "pass", Provider: "human", ReviewedSpec: spec.ContractDigest(spec.Model{TaskID: "ready", Status: spec.StatusReview})})
 	failing := session.New("blocked", "now").WithEntry(session.Entry{Type: "review", Status: "fail", Provider: "codex"})
 	got, err := ReadyForFinalize(context.Background(), fakeSpecs{records: []spec.Record{
 		{TaskID: "blocked", Status: spec.StatusReview},
-		{TaskID: "ready", Status: spec.StatusReview},
+		{TaskID: "ready", Status: spec.StatusApproved},
+		{TaskID: "unbound", Status: spec.StatusReview},
 		{TaskID: "draft", Status: spec.StatusDraft},
-	}}, fakeSessions{ledgers: map[string]session.Session{"ready": passing, "blocked": failing}})
+	}}, fakeSessions{ledgers: map[string]session.Session{"ready": passing, "blocked": failing, "unbound": legacy}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].TaskID != "ready" {
+	if len(got) != 1 || got[0].TaskID != "ready" || got[0].Status != spec.StatusReview {
 		t.Fatalf("ready = %+v, want only accepted review", got)
 	}
 }

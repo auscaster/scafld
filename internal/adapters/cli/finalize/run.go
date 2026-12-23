@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -166,12 +167,22 @@ func compose(ctx context.Context, req Request) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
+	if !spec.ValidTaskID(req.TaskID) {
+		return nil, errors.New("invalid task id")
+	}
 	specStore := markdown.Store{Root: root}
-	model, hasSpec, err := loadGateModel(ctx, specStore, req)
+	sessionStore := jsonstore.SessionStore{Root: root, TrustChecker: trustcheck.FromRoot(root, cfg.Verify.TrustedKeysPath)}
+	// An equal receipt can finish moving the spec while another caller starts.
+	// Keep the lookup and read together, then release before running acceptance.
+	release, err := sessionStore.Lock(ctx, req.TaskID)
 	if err != nil {
 		return nil, err
 	}
-	sessionStore := jsonstore.SessionStore{Root: root, TrustChecker: trustcheck.FromRoot(root, cfg.Verify.TrustedKeysPath)}
+	model, hasSpec, err := loadGateModel(ctx, specStore, req)
+	release()
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	ledger, err := loadGateLedger(ctx, sessionStore, req.TaskID, now)
 	if err != nil {
@@ -195,7 +206,13 @@ func compose(ctx context.Context, req Request) (map[string]any, error) {
 		authority = terminal
 	}
 	if authority.Valid && authority.HasReceipt {
-		return finalizeWithArchive(ctx, root, req.TaskID, sessionStore, specStore, model, hasSpec, "", appfinalize.Output{
+		if err := verifyRecoveryContract(req.TaskID, model, hasSpec, ledger, authority.Receipt.Body); err != nil {
+			if errors.Is(err, errUnboundOperator) && authority.Completed {
+				return readPublishedOperatorReceipt(ctx, root, sessionStore, specStore, authority.Receipt)
+			}
+			return nil, err
+		}
+		return finalizeWithArchive(ctx, root, req.TaskID, sessionStore, specStore, model, hasSpec, appfinalize.Output{
 			Verdict: review.VerdictPass,
 			Receipt: &authority.Receipt,
 			Reason:  "recovered existing finalization receipt",
@@ -281,7 +298,7 @@ func compose(ctx context.Context, req Request) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return finalizeWithArchive(ctx, root, req.TaskID, sessionStore, specStore, model, hasSpec, "", out, now.Format(time.RFC3339))
+	return finalizeWithArchive(ctx, root, req.TaskID, sessionStore, specStore, model, hasSpec, out, now.Format(time.RFC3339))
 }
 
 type headResolver interface {
@@ -434,6 +451,69 @@ func deriveGateScope(ctx context.Context, diffs baseDiffPathser, model spec.Mode
 	return scope, nil
 }
 
+var errUnboundOperator = errors.New("the original human review did not record a contract digest")
+
+// A pre-binding operator approval cannot authorize any publication. Only
+// return an existing trusted result, without moving a file or updating latest.
+func readPublishedOperatorReceipt(ctx context.Context, root string, sessions jsonstore.SessionStore, specs markdown.Store, env receipt.Envelope) (map[string]any, error) {
+	id := env.Body.TaskID
+	release, err := sessions.Lock(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	ledger, err := sessions.Load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	terminal := reviewgate.TerminalAuthority(ledger)
+	if !terminal.Valid || !terminal.HasReceipt || !reflect.DeepEqual(terminal.Receipt, env) || ledger.LedgerHead != env.Body.LedgerHead {
+		return nil, errUnboundOperator
+	}
+	source, path, err := specs.Load(ctx, id)
+	if err != nil || source.TaskID != id || source.Status != spec.StatusCompleted || !specs.IsArchived(path) || specFingerprint(source, env.Body.Scope) != env.Body.SpecFingerprint {
+		return nil, errUnboundOperator
+	}
+	file := filepath.Join(root, ".scafld", "receipts", id+".json")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, errUnboundOperator
+	}
+	existing, err := receipt.DecodeEnvelope(data)
+	if err != nil || !reflect.DeepEqual(existing, env) {
+		return nil, errUnboundOperator
+	}
+	return map[string]any{"ok": true, "command": publicCommand, "tool": publicCommand, "task_id": id, "verdict": env.Body.Verdict, "spec_archived": true, "receipt": &env, "receipt_path": file, "task_receipt_path": file, "ledger_head": env.Body.LedgerHead, "independence": env.Body.Independence}, nil
+}
+
+// Check the signed scope and the original reviewed contract independently.
+// An absent hand-authored spec may only replay its own synthetic model.
+func verifyRecoveryContract(taskID string, model spec.Model, hasSpec bool, ledger session.Session, body receipt.Body) error {
+	if body.TaskID != taskID || model.TaskID != taskID || body.SpecFingerprint != specFingerprint(model, body.Scope) {
+		return errors.New("finalization receipt does not match the current contract")
+	}
+	// Only the accepted review before the anchored receipt counts.
+	// A late review attempt cannot authorize an older publication.
+	var reviewed session.Entry
+	for _, entry := range ledger.Entries {
+		if entry.Type == session.EntryReceipt {
+			break
+		}
+		if entry.Type == "review" {
+			reviewed = entry
+		}
+	}
+	if hasSpec && reviewed.Status == review.VerdictPass && reviewed.Provider == "human" && body.Reviewer.Provider == "human" && reviewed.ReviewedSpec == "" {
+		return errUnboundOperator
+	}
+	if hasSpec || reviewed.Type != "" {
+		if reviewed.Status != review.VerdictPass || reviewed.ReviewedSpec != spec.ContractDigest(model) || reviewed.Provider != body.Reviewer.Provider {
+			return errors.New("missing or changed reviewed contract before archive recovery")
+		}
+	}
+	return nil
+}
+
 func latestReviewedScope(model spec.Model, ledger session.Session) []string {
 	currentSpec := spec.ContractDigest(model)
 	for index := len(ledger.Entries) - 1; index >= 0; index-- {
@@ -452,10 +532,10 @@ func latestReviewedScope(model spec.Model, ledger session.Session) []string {
 }
 
 func finalize(ctx context.Context, root string, taskID string, sessions jsonstore.SessionStore, model spec.Model, hasSpec bool, out appfinalize.Output) (map[string]any, error) {
-	return finalizeWithArchive(ctx, root, taskID, sessions, markdown.Store{}, model, hasSpec, "", out, time.Now().UTC().Format(time.RFC3339))
+	return finalizeWithArchive(ctx, root, taskID, sessions, markdown.Store{}, model, hasSpec, out, time.Now().UTC().Format(time.RFC3339))
 }
 
-func finalizeWithArchive(ctx context.Context, root string, taskID string, sessions jsonstore.SessionStore, specs markdown.Store, model spec.Model, hasSpec bool, specPath string, out appfinalize.Output, now string) (map[string]any, error) {
+func finalizeWithArchive(ctx context.Context, root string, taskID string, sessions jsonstore.SessionStore, specs markdown.Store, model spec.Model, hasSpec bool, out appfinalize.Output, now string) (map[string]any, error) {
 	response := map[string]any{
 		"ok":      true,
 		"command": publicCommand,
@@ -497,6 +577,10 @@ func finalizeWithArchive(ctx context.Context, root string, taskID string, sessio
 			switch entry.Type {
 			case session.EntryReceipt:
 				if strings.TrimSpace(entry.ReceiptDigest) == digest {
+					anchored, decodeErr := receipt.DecodeEnvelope([]byte(entry.Output))
+					if decodeErr != nil || !reflect.DeepEqual(anchored, *out.Receipt) {
+						return nil, errors.New("a different finalization receipt is already anchored")
+					}
 					receiptSeen = true
 				} else if strings.TrimSpace(entry.ReceiptDigest) != "" {
 					return nil, fmt.Errorf("a different finalization receipt is already anchored")
@@ -530,6 +614,43 @@ func finalizeWithArchive(ctx context.Context, root string, taskID string, sessio
 	}); err != nil {
 		return nil, fmt.Errorf("anchor finalization: %w", err)
 	}
+	if hasSpec {
+		// A peer may have already published this exact anchored receipt.
+		// Resolve the live spec only while holding the ledger's task lock.
+		release, err := sessions.Lock(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		current, specPath, err := specs.Load(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("load spec for archive: %w", err)
+		}
+		if current.TaskID != taskID || spec.ContractDigest(current) != spec.ContractDigest(model) {
+			return nil, fmt.Errorf("contract changed before archive")
+		}
+		ledger, err := sessions.Load(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("reload completed ledger: %w", err)
+		}
+		terminal := reviewgate.TerminalAuthority(ledger)
+		if !terminal.Valid || !terminal.HasReceipt || !reflect.DeepEqual(terminal.Receipt, *out.Receipt) || ledger.LedgerHead != out.Receipt.Body.LedgerHead {
+			return nil, errors.New("archive requires the same anchored finalization receipt")
+		}
+		// The first caller already saved the archive. Another finalizer
+		// must not render it again or move a path that no longer exists.
+		if current.Status != spec.StatusCompleted || !specs.IsArchived(specPath) {
+			completed := reconcile.FromSession(current, ledger)
+			completed.Status = spec.StatusCompleted
+			completed.Updated = now
+			completed.CurrentState.Next = "none"
+			completed.CurrentState.AllowedFollowUp = "none"
+			if err := specs.Save(ctx, specPath, completed); err != nil {
+				return nil, fmt.Errorf("archive completed spec: %w", err)
+			}
+		}
+		response["spec_archived"] = true
+	}
 	// Receipt files are written only after the receipt is anchored in the ledger
 	// and the task is marked complete, so a losing concurrent finalize cannot
 	// leave behind an unanchored task receipt.
@@ -541,28 +662,6 @@ func finalizeWithArchive(ctx context.Context, root string, taskID string, sessio
 	}
 	if err := atomicfile.Write(latestReceiptPath, append(data, '\n'), 0o644); err != nil {
 		return nil, fmt.Errorf("write latest receipt: %w", err)
-	}
-	if hasSpec {
-		if strings.TrimSpace(specPath) == "" {
-			var err error
-			specPath, err = specs.Find(taskID)
-			if err != nil {
-				return nil, fmt.Errorf("find spec for archive: %w", err)
-			}
-		}
-		ledger, err := sessions.Load(ctx, taskID)
-		if err != nil {
-			return nil, fmt.Errorf("reload completed ledger: %w", err)
-		}
-		completed := reconcile.FromSession(model, ledger)
-		completed.Status = spec.StatusCompleted
-		completed.Updated = now
-		completed.CurrentState.Next = "none"
-		completed.CurrentState.AllowedFollowUp = "none"
-		if err := specs.Save(ctx, specPath, completed); err != nil {
-			return nil, fmt.Errorf("archive completed spec: %w", err)
-		}
-		response["spec_archived"] = true
 	}
 	// Return the signed receipt itself, not just a path, so finalize satisfies
 	// the single-call contract: the MCP/JSON response is the receipt artifact.

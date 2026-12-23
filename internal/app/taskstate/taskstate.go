@@ -6,6 +6,7 @@ import (
 	"context"
 	"sort"
 
+	"github.com/nilstate/scafld/v2/internal/core/reconcile"
 	"github.com/nilstate/scafld/v2/internal/core/reviewgate"
 	"github.com/nilstate/scafld/v2/internal/core/session"
 	"github.com/nilstate/scafld/v2/internal/core/spec"
@@ -43,21 +44,30 @@ func Current(ctx context.Context, specs SpecLister) ([]spec.Record, error) {
 // ReadyForFinalize returns current review tasks with a valid accepted review.
 // A task is not selected merely because it is in the review phase: pending or
 // failed review work must remain visible to an explicitly addressed command.
-func ReadyForFinalize(ctx context.Context, specs SpecLister, sessions SessionLoader) ([]spec.Record, error) {
+func ReadyForFinalize(ctx context.Context, specs interface {
+	SpecLister
+	Load(context.Context, string) (spec.Model, string, error)
+}, sessions SessionLoader) ([]spec.Record, error) {
 	current, err := Current(ctx, specs)
 	if err != nil {
 		return nil, err
 	}
 	ready := make([]spec.Record, 0, len(current))
 	for _, record := range current {
-		if record.Status != spec.StatusReview || sessions == nil {
+		if sessions == nil {
 			continue
 		}
 		ledger, err := sessions.Load(ctx, record.TaskID)
 		if err != nil {
 			continue
 		}
-		if reviewgate.CurrentReviewGate(ledger).Valid {
+		model, _, err := specs.Load(ctx, record.TaskID)
+		if err != nil || model.TaskID != record.TaskID {
+			continue
+		}
+		model = reconcile.FromSession(model, ledger)
+		if reviewgate.Project(ledger, model, reviewgate.Options{}).Kind == reviewgate.KindReviewPassed {
+			record.Status = model.Status
 			ready = append(ready, record)
 		}
 	}

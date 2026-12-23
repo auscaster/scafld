@@ -3,6 +3,7 @@ package markdown
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/acceptance"
@@ -17,13 +18,13 @@ func Render(model spec.Model) []byte {
 	fmt.Fprintf(&b, "# %s\n\n", fallback(model.Title, model.TaskID))
 	fmt.Fprintf(&b, "## Current State\n\n")
 	fmt.Fprintf(&b, "Status: %s\n", fallback(string(model.Status), "draft"))
-	fmt.Fprintf(&b, "Current phase: %s\n", fallback(model.CurrentState.CurrentPhase, "none"))
-	fmt.Fprintf(&b, "Next: %s\n", fallback(model.CurrentState.Next, "approve"))
-	fmt.Fprintf(&b, "Reason: %s\n", fallback(model.CurrentState.Reason, "new task spec"))
-	fmt.Fprintf(&b, "Blockers: %s\n", fallback(model.CurrentState.Blockers, "none"))
-	fmt.Fprintf(&b, "Allowed follow-up command: `%s`\n", fallback(model.CurrentState.AllowedFollowUp, "scafld status "+model.TaskID))
-	fmt.Fprintf(&b, "Latest runner update: %s\n", fallback(model.CurrentState.LatestRunnerUpdate, "none"))
-	fmt.Fprintf(&b, "Review gate: %s\n\n", fallback(model.CurrentState.ReviewGate, "not_started"))
+	fmt.Fprintf(&b, "Current phase: %s\n", fieldValue(fallback(model.CurrentState.CurrentPhase, "none")))
+	fmt.Fprintf(&b, "Next: %s\n", fieldValue(fallback(model.CurrentState.Next, "approve")))
+	fmt.Fprintf(&b, "Reason: %s\n", fieldValue(fallback(model.CurrentState.Reason, "new task spec")))
+	fmt.Fprintf(&b, "Blockers: %s\n", fieldValue(fallback(model.CurrentState.Blockers, "none")))
+	fmt.Fprintf(&b, "Allowed follow-up command: %s\n", codeValue(fallback(model.CurrentState.AllowedFollowUp, "scafld status "+model.TaskID)))
+	fmt.Fprintf(&b, "Latest runner update: %s\n", fieldValue(fallback(model.CurrentState.LatestRunnerUpdate, "none")))
+	fmt.Fprintf(&b, "Review gate: %s\n\n", fieldValue(fallback(model.CurrentState.ReviewGate, "not_started")))
 	fmt.Fprintf(&b, "## Summary\n\n%s\n\n", fallback(model.Summary, "No summary yet."))
 	renderContext(&b, model.Context)
 	renderStringList(&b, "Objectives", model.Objectives)
@@ -32,7 +33,10 @@ func Render(model spec.Model) []byte {
 	renderStringList(&b, "Assumptions", model.Assumptions)
 	renderStringList(&b, "Touchpoints", model.Touchpoints)
 	renderRisks(&b, model.Risks)
-	fmt.Fprintf(&b, "## Acceptance\n\nProfile: %s\n", fallback(model.Acceptance.ValidationProfile, "standard"))
+	fmt.Fprintf(&b, "## Acceptance\n\n")
+	if model.Acceptance.ValidationProfile != "" {
+		fmt.Fprintf(&b, "Profile: %s\n", fieldValue(model.Acceptance.ValidationProfile))
+	}
 	if len(model.Acceptance.Criteria) > 0 {
 		fmt.Fprintf(&b, "\nValidation:\n")
 		renderCriteria(&b, model.Acceptance.Criteria)
@@ -41,9 +45,11 @@ func Render(model spec.Model) []byte {
 	for index, phase := range model.Phases {
 		number := phaseDisplayNumber(phase, index)
 		fmt.Fprintf(&b, "## Phase %d: %s\n\n", number, fallback(phase.Name, phase.ID))
-		fmt.Fprintf(&b, "Status: %s\n", fallback(phase.Status, "pending"))
-		fmt.Fprintf(&b, "Dependencies: %s\n\n", fallback(strings.Join(phase.Dependencies, ", "), "none"))
-		fmt.Fprintf(&b, "Objective: %s\n\n", fallback(phase.Objective, "Complete this phase."))
+		fmt.Fprintf(&b, "Status: %s\n", fieldValue(fallback(phase.Status, "pending")))
+		fmt.Fprintf(&b, "Dependencies: %s\n\n", csvValue(phase.Dependencies))
+		if phase.Objective != "" {
+			fmt.Fprintf(&b, "Objective: %s\n\n", fieldValue(phase.Objective))
+		}
 		fmt.Fprintf(&b, "Changes:\n")
 		renderBullets(&b, phase.Changes)
 		fmt.Fprintf(&b, "\nAcceptance:\n")
@@ -67,10 +73,10 @@ func Render(model spec.Model) []byte {
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			fmt.Fprintf(&b, "- %s: %s\n", key, model.Metadata[key])
+			fmt.Fprintf(&b, "- %s: %s\n", key, fieldValue(model.Metadata[key]))
 		}
 	}
-	fmt.Fprintf(&b, "\n## Origin\n\nCreated by: %s\nSource: %s\n\n", fallback(model.Origin.CreatedBy, "scafld"), fallback(model.Origin.Source, "plan"))
+	fmt.Fprintf(&b, "\n## Origin\n\nCreated by: %s\nSource: %s\n\n", fieldValue(fallback(model.Origin.CreatedBy, "scafld")), fieldValue(fallback(model.Origin.Source, "plan")))
 	fmt.Fprintf(&b, "## Harden Rounds\n\n")
 	if len(model.HardenRounds) == 0 {
 		fmt.Fprintf(&b, "- none\n")
@@ -98,8 +104,12 @@ func writeFrontMatter(b *strings.Builder, model spec.Model) {
 	fmt.Fprintf(b, "updated: '%s'\n", model.Updated)
 	fmt.Fprintf(b, "status: %s\n", fallback(string(model.Status), "draft"))
 	fmt.Fprintf(b, "harden_status: %s\n", fallback(string(model.HardenStatus), "not_run"))
-	fmt.Fprintf(b, "size: %s\n", fallback(string(model.Size), "medium"))
-	fmt.Fprintf(b, "risk_level: %s\n", fallback(string(model.RiskLevel), "medium"))
+	if model.Size != "" {
+		fmt.Fprintf(b, "size: %s\n", string(model.Size))
+	}
+	if model.RiskLevel != "" {
+		fmt.Fprintf(b, "risk_level: %s\n", string(model.RiskLevel))
+	}
 	fmt.Fprintf(b, "---\n\n")
 }
 
@@ -115,7 +125,7 @@ func renderContext(b *strings.Builder, context spec.Context) {
 	}
 	fmt.Fprintf(b, "## Context\n\n")
 	if context.CWD != "" {
-		fmt.Fprintf(b, "CWD: `%s`\n\n", context.CWD)
+		fmt.Fprintf(b, "CWD: %s\n\n", codeValue(context.CWD))
 	}
 	renderContextList(b, "Packages", context.Packages)
 	renderContextList(b, "Files impacted", context.FilesImpacted)
@@ -149,32 +159,32 @@ func renderRisks(b *strings.Builder, risks []spec.Risk) {
 }
 
 func renderReview(b *strings.Builder, review spec.ReviewState) {
-	fmt.Fprintf(b, "## Review\n\nStatus: %s\nVerdict: %s\n", fallback(review.Status, "not_started"), fallback(review.Verdict, "none"))
+	fmt.Fprintf(b, "## Review\n\nStatus: %s\nVerdict: %s\n", fieldValue(fallback(review.Status, "not_started")), fieldValue(fallback(review.Verdict, "none")))
 	if review.Mode != "" {
 		fmt.Fprintf(b, "Mode: %s\n", review.Mode)
 	}
 	if review.Provider != "" {
 		if review.Model != "" {
-			fmt.Fprintf(b, "Provider: %s:%s\n", review.Provider, review.Model)
+			fmt.Fprintf(b, "Provider: %s\n", fieldValue(review.Provider+":"+review.Model))
 		} else {
-			fmt.Fprintf(b, "Provider: %s\n", review.Provider)
+			fmt.Fprintf(b, "Provider: %s\n", fieldValue(review.Provider))
 		}
 	}
 	if review.OutputFormat != "" {
-		fmt.Fprintf(b, "Output: %s\n", review.OutputFormat)
+		fmt.Fprintf(b, "Output: %s\n", fieldValue(review.OutputFormat))
 	}
 	if len(review.Normalizations) > 0 {
-		fmt.Fprintf(b, "Normalizations: %s\n", strings.Join(review.Normalizations, ", "))
+		fmt.Fprintf(b, "Normalizations: %s\n", csvValue(review.Normalizations))
 	}
 	if review.Summary != "" {
-		fmt.Fprintf(b, "Summary: %s\n", review.Summary)
+		fmt.Fprintf(b, "Summary: %s\n", fieldValue(review.Summary))
 	}
 	if len(review.AttackLog) > 0 {
 		fmt.Fprintf(b, "\nAttack log:\n")
 		for _, attack := range review.AttackLog {
-			fmt.Fprintf(b, "- `%s`: %s -> %s", fallback(attack.Target, "target"), fallback(attack.Attack, "attack"), fallback(string(attack.Result), "result"))
+			fmt.Fprintf(b, "- %s: %s -> %s", codeValue(fallback(attack.Target, "target")), fieldValue(fallback(attack.Attack, "attack")), fallback(string(attack.Result), "result"))
 			if attack.Notes != "" {
-				fmt.Fprintf(b, " (%s)", attack.Notes)
+				fmt.Fprintf(b, " (%s)", fieldValue(attack.Notes))
 			}
 			fmt.Fprintf(b, "\n")
 		}
@@ -189,9 +199,9 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 		if corereview.BlocksCompletion(finding) {
 			blocking = "blocks completion"
 		}
-		fmt.Fprintf(b, "- [%s/%s] `%s` %s\n", fallback(string(finding.Severity), string(corereview.SeverityLow)), blocking, fallback(finding.ID, "finding"), fallback(finding.Summary, "No summary recorded."))
+		fmt.Fprintf(b, "- [%s/%s] %s %s\n", fallback(string(finding.Severity), string(corereview.SeverityLow)), blocking, codeValue(fallback(finding.ID, "finding")), fieldValue(fallback(finding.Summary, "No summary recorded.")))
 		if finding.Category != "" {
-			fmt.Fprintf(b, "  - Category: %s\n", finding.Category)
+			fmt.Fprintf(b, "  - Category: %s\n", fieldValue(finding.Category))
 		}
 		if finding.Confidence != "" {
 			fmt.Fprintf(b, "  - Confidence: %s\n", finding.Confidence)
@@ -200,62 +210,98 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 			fmt.Fprintf(b, "  - Status: %s\n", finding.Status)
 		}
 		if finding.ReviewPass != "" {
-			fmt.Fprintf(b, "  - Review pass: %s\n", finding.ReviewPass)
+			fmt.Fprintf(b, "  - Review pass: %s\n", fieldValue(finding.ReviewPass))
 		}
 		if finding.Location != nil && finding.Location.Path != "" {
 			if finding.Location.Line > 0 {
-				fmt.Fprintf(b, "  - Location: `%s:%d`\n", finding.Location.Path, finding.Location.Line)
+				fmt.Fprintf(b, "  - Location: %s\n", codeValue(fmt.Sprintf("%s:%d", finding.Location.Path, finding.Location.Line)))
 			} else {
-				fmt.Fprintf(b, "  - Location: `%s`\n", finding.Location.Path)
+				fmt.Fprintf(b, "  - Location: %s\n", codeValue(finding.Location.Path))
 			}
 		}
 		if finding.Evidence != "" {
-			fmt.Fprintf(b, "  - Evidence: %s\n", finding.Evidence)
+			fmt.Fprintf(b, "  - Evidence: %s\n", fieldValue(finding.Evidence))
 		}
 		if finding.Impact != "" {
-			fmt.Fprintf(b, "  - Impact: %s\n", finding.Impact)
+			fmt.Fprintf(b, "  - Impact: %s\n", fieldValue(finding.Impact))
 		}
 		if finding.Reproducer != "" {
-			fmt.Fprintf(b, "  - Reproducer: %s\n", finding.Reproducer)
+			fmt.Fprintf(b, "  - Reproducer: %s\n", fieldValue(finding.Reproducer))
 		}
 		if finding.SuggestedFix != "" {
-			fmt.Fprintf(b, "  - Suggested fix: %s\n", finding.SuggestedFix)
+			fmt.Fprintf(b, "  - Suggested fix: %s\n", fieldValue(finding.SuggestedFix))
 		}
 		if finding.Validation != "" {
-			fmt.Fprintf(b, "  - Validation: %s\n", finding.Validation)
+			fmt.Fprintf(b, "  - Validation: %s\n", fieldValue(finding.Validation))
 		}
 		if finding.RelatedSpec != "" {
-			fmt.Fprintf(b, "  - Related spec: %s\n", finding.RelatedSpec)
+			fmt.Fprintf(b, "  - Related spec: %s\n", fieldValue(finding.RelatedSpec))
 		}
 	}
 	fmt.Fprintf(b, "\n")
 }
 
+func csvValue(items []string) string {
+	if items == nil {
+		return "none"
+	}
+	// The phase digest distinguishes an explicit empty CSV from absence.
+	if len(items) == 0 {
+		return ","
+	}
+	joined := strings.Join(items, ", ")
+	// splitCSV reserves a bare "none" for absence and ignores empty items.
+	if joined == "none" {
+		return "none,"
+	}
+	return fieldValue(joined)
+}
+
+func codeValue(value string) string {
+	if strings.ContainsAny(value, "\r\n`") {
+		return strconv.Quote(value)
+	}
+	return "`" + value + "`"
+}
+
+// A field occupies one physical line. Use the parser's existing quoted
+// value grammar for embedded breaks and values it would otherwise decode.
+func fieldValue(value string) string {
+	if strings.ContainsAny(value, "\r\n") || cleanSpecValue(value) != value {
+		return strconv.Quote(value)
+	}
+	return value
+}
+
 func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 	fmt.Fprintf(b, "### %s\n\n", fallback(round.ID, "round"))
-	fmt.Fprintf(b, "Status: %s\n", fallback(round.Status, "in_progress"))
-	fmt.Fprintf(b, "Started: %s\n", fallback(round.StartedAt, "none"))
-	fmt.Fprintf(b, "Ended: %s\n", fallback(round.EndedAt, "none"))
+	fmt.Fprintf(b, "Status: %s\n", fieldValue(fallback(round.Status, "in_progress")))
+	fmt.Fprintf(b, "Started: %s\n", fieldValue(fallback(round.StartedAt, "none")))
+	fmt.Fprintf(b, "Ended: %s\n", fieldValue(fallback(round.EndedAt, "none")))
 	if round.SpecDigest != "" {
-		fmt.Fprintf(b, "Spec digest: %s\n", round.SpecDigest)
+		fmt.Fprintf(b, "Spec digest: %s\n", fieldValue(round.SpecDigest))
 	}
 	if round.Verdict != "" {
-		fmt.Fprintf(b, "Verdict: %s\n", round.Verdict)
+		fmt.Fprintf(b, "Verdict: %s\n", fieldValue(round.Verdict))
 	}
 	if round.Provider != "" {
-		fmt.Fprintf(b, "Provider: %s\n", round.Provider)
+		fmt.Fprintf(b, "Provider: %s\n", fieldValue(round.Provider))
 	}
 	if round.Model != "" {
-		fmt.Fprintf(b, "Model: %s\n", round.Model)
+		fmt.Fprintf(b, "Model: %s\n", fieldValue(round.Model))
 	}
 	if round.OutputFormat != "" {
-		fmt.Fprintf(b, "Output format: %s\n", round.OutputFormat)
+		fmt.Fprintf(b, "Output format: %s\n", fieldValue(round.OutputFormat))
 	}
 	if round.Summary != "" {
-		fmt.Fprintf(b, "Summary: %s\n", round.Summary)
+		fmt.Fprintf(b, "Summary: %s\n", fieldValue(round.Summary))
 	}
 	if round.DiagnosticPath != "" {
-		fmt.Fprintf(b, "Diagnostic: `%s`\n", round.DiagnosticPath)
+		diagnostic := strconv.Quote(round.DiagnosticPath)
+		if !strings.ContainsAny(round.DiagnosticPath, "\r\n`") {
+			diagnostic = "`" + round.DiagnosticPath + "`"
+		}
+		fmt.Fprintf(b, "Diagnostic: %s\n", diagnostic)
 	}
 	renderHardenShape(b, round.Shape)
 	fmt.Fprintf(b, "\n")
@@ -264,26 +310,26 @@ func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 		fmt.Fprintf(b, "- none\n\n")
 	} else {
 		for _, observation := range round.Observations {
-			fmt.Fprintf(b, "- %s\n", fallback(observation.Dimension, "observation"))
-			fmt.Fprintf(b, "  - Result: %s\n", observation.Result)
-			fmt.Fprintf(b, "  - Anchor: %s\n", observation.Anchor)
+			fmt.Fprintf(b, "- %s\n", fieldValue(fallback(observation.Dimension, "observation")))
+			fmt.Fprintf(b, "  - Result: %s\n", fieldValue(observation.Result))
+			fmt.Fprintf(b, "  - Anchor: %s\n", fieldValue(observation.Anchor))
 			if observation.Note != "" {
-				fmt.Fprintf(b, "  - Note: %s\n", observation.Note)
+				fmt.Fprintf(b, "  - Note: %s\n", fieldValue(observation.Note))
 			}
 			if observation.Question != "" {
-				fmt.Fprintf(b, "  - Question: %s\n", observation.Question)
+				fmt.Fprintf(b, "  - Question: %s\n", fieldValue(observation.Question))
 			}
 			if observation.Recommended != "" {
-				fmt.Fprintf(b, "  - Recommended answer: %s\n", observation.Recommended)
+				fmt.Fprintf(b, "  - Recommended answer: %s\n", fieldValue(observation.Recommended))
 			}
 			if observation.IfUnanswered != "" {
-				fmt.Fprintf(b, "  - If unanswered: %s\n", observation.IfUnanswered)
+				fmt.Fprintf(b, "  - If unanswered: %s\n", fieldValue(observation.IfUnanswered))
 			}
 			if observation.Default != "" {
-				fmt.Fprintf(b, "  - Default: %s\n", observation.Default)
+				fmt.Fprintf(b, "  - Default: %s\n", fieldValue(observation.Default))
 			}
 			if observation.Status != "" {
-				fmt.Fprintf(b, "  - Status: %s\n", observation.Status)
+				fmt.Fprintf(b, "  - Status: %s\n", fieldValue(observation.Status))
 			}
 		}
 		fmt.Fprintf(b, "\n")
@@ -291,12 +337,12 @@ func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 }
 
 func renderHardenShape(b *strings.Builder, shape spec.HardenShape) {
-	fmt.Fprintf(b, "Shape decision: %s\n", fallback(shape.Decision, ""))
-	fmt.Fprintf(b, "True shape: %s\n", fallback(shape.TrueShape, ""))
-	fmt.Fprintf(b, "Minimal plan: %s\n", fallback(shape.MinimalPlan, ""))
-	fmt.Fprintf(b, "Shared owner: %s\n", fallback(shape.SharedOwner, ""))
-	fmt.Fprintf(b, "Adapter boundaries: %s\n", fallback(strings.Join(shape.AdapterBoundaries, "; "), ""))
-	fmt.Fprintf(b, "Required spec edits: %s\n", strings.Join(shape.RequiredSpecEdits, "; "))
+	fmt.Fprintf(b, "Shape decision: %s\n", fieldValue(fallback(shape.Decision, "")))
+	fmt.Fprintf(b, "True shape: %s\n", fieldValue(fallback(shape.TrueShape, "")))
+	fmt.Fprintf(b, "Minimal plan: %s\n", fieldValue(fallback(shape.MinimalPlan, "")))
+	fmt.Fprintf(b, "Shared owner: %s\n", fieldValue(fallback(shape.SharedOwner, "")))
+	fmt.Fprintf(b, "Adapter boundaries: %s\n", fieldValue(fallback(strings.Join(shape.AdapterBoundaries, "; "), "")))
+	fmt.Fprintf(b, "Required spec edits: %s\n", fieldValue(strings.Join(shape.RequiredSpecEdits, "; ")))
 }
 
 func renderBullets(b *strings.Builder, items []string) {
@@ -311,17 +357,21 @@ func renderBullets(b *strings.Builder, items []string) {
 
 func renderCriteria(b *strings.Builder, criteria []spec.Criterion) {
 	for _, c := range criteria {
-		fmt.Fprintf(b, "- [%s] `%s` %s - %s\n", checked(c.Status), c.ID, fallback(c.Type, "command"), fallback(c.Title, c.Command))
+		title := c.Title
+		if title != "" {
+			title = " " + title
+		}
+		fmt.Fprintf(b, "- [%s] `%s` %s -%s\n", checked(c.Status), c.ID, fallback(c.Type, "command"), title)
 		if c.Command != "" {
-			fmt.Fprintf(b, "  - Command: `%s`\n", c.Command)
+			fmt.Fprintf(b, "  - Command: %s\n", codeValue(c.Command))
 		}
 		fmt.Fprintf(b, "  - Expected kind: `%s`\n", string(expectedKindForRender(c)))
-		fmt.Fprintf(b, "  - Status: %s\n", fallback(c.Status, "pending"))
+		fmt.Fprintf(b, "  - Status: %s\n", fieldValue(fallback(c.Status, "pending")))
 		if c.Evidence != "" {
-			fmt.Fprintf(b, "  - Evidence: %s\n", c.Evidence)
+			fmt.Fprintf(b, "  - Evidence: %s\n", fieldValue(c.Evidence))
 		}
 		if c.SourceEvent != "" {
-			fmt.Fprintf(b, "  - Source event: %s\n", c.SourceEvent)
+			fmt.Fprintf(b, "  - Source event: %s\n", fieldValue(c.SourceEvent))
 		}
 	}
 }

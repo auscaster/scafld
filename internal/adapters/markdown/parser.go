@@ -1,7 +1,6 @@
 package markdown
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
 	"regexp"
@@ -17,7 +16,7 @@ var (
 	phaseHeadingPattern      = regexp.MustCompile(`^## Phase ([0-9]+):\s*(.+?)\s*$`)
 	criterionLinePattern     = regexp.MustCompile(`^- \[[ xX]\] ` + "`" + `([^` + "`" + `]+)` + "`" + `\s+([^-]+?)\s+-\s*(.*)$`)
 	bareCriterionLinePattern = regexp.MustCompile(`^- \[[ xX]\] ` + "`" + `([^` + "`" + `]+)` + "`" + `\s+(.+?)\s*$`)
-	findingLinePattern       = regexp.MustCompile(`^- \[([a-z]+)/(blocks completion|non-blocking)\]\s+` + "`" + `([^` + "`" + `]+)` + "`" + `\s+(.*)$`)
+	findingLinePattern       = regexp.MustCompile(`^- \[([a-z]+)/(blocks completion|non-blocking)\]\s+(` + "`[^`]+`" + `|"(?:\\.|[^"\\])*")\s+(.*)$`)
 )
 
 // Parse converts living Markdown spec bytes into a normalized model.
@@ -64,6 +63,7 @@ type parser struct {
 	criterion         *spec.Criterion
 	reviewFinding     *corereview.Finding
 	hardenRound       *spec.HardenRound
+	roundStarts       []int
 	hardenObservation *spec.HardenObservation
 	phaseField        string
 	hardenField       string
@@ -90,7 +90,7 @@ func newParser(front map[string]string) *parser {
 
 func (p *parser) parseBody(lines []string) error {
 	inFence := false
-	for _, line := range lines {
+	for i, line := range lines {
 		if strings.HasPrefix(line, "```") {
 			inFence = !inFence
 		}
@@ -104,7 +104,11 @@ func (p *parser) parseBody(lines []string) error {
 		if handled {
 			continue
 		}
+		before := len(p.model.HardenRounds)
 		p.handleLine(line)
+		if len(p.model.HardenRounds) > before {
+			p.roundStarts = append(p.roundStarts, i)
+		}
 	}
 	if inFence {
 		return fmt.Errorf("%w: unclosed code fence", ErrMalformedMarkdown)
@@ -127,9 +131,13 @@ func (p *parser) handleHeading(line string) (bool, error) {
 	return true, nil
 }
 
+func phaseIdentity(digits string) (int, string) {
+	number, _ := strconv.Atoi(digits)
+	return number, fmt.Sprintf("phase%d", number)
+}
+
 func (p *parser) startPhase(match []string) error {
-	number, _ := strconv.Atoi(match[1])
-	id := fmt.Sprintf("phase%d", number)
+	number, id := phaseIdentity(match[1])
 	if p.phaseIDs[id] {
 		return fmt.Errorf("%w: duplicate phase heading %s", ErrMalformedMarkdown, id)
 	}
@@ -250,7 +258,7 @@ func (p *parser) handleReview(line string) bool {
 		}
 	}
 	if match := findingLinePattern.FindStringSubmatch(line); match != nil {
-		p.model.Review.Findings = append(p.model.Review.Findings, reviewFinding(match[3], match[1], match[2], match[4]))
+		p.model.Review.Findings = append(p.model.Review.Findings, reviewFinding(cleanSpecValue(match[3]), match[1], match[2], match[4]))
 		p.reviewFinding = &p.model.Review.Findings[len(p.model.Review.Findings)-1]
 		return true
 	}
@@ -517,13 +525,8 @@ func (p *parser) startHardenObservation(value string) {
 	if value == "" {
 		return
 	}
-	normalized := normalizeHardenName(value)
-	for i := range p.hardenRound.Observations {
-		if normalizeHardenName(p.hardenRound.Observations[i].Dimension) == normalized {
-			p.hardenObservation = &p.hardenRound.Observations[i]
-			return
-		}
-	}
+	// A dimension describes the topic, not the identity of an observation.
+	// Every bullet starts a separate record, including repeated dimensions.
 	p.hardenRound.Observations = append(p.hardenRound.Observations, spec.HardenObservation{Dimension: value})
 	p.hardenObservation = &p.hardenRound.Observations[len(p.hardenRound.Observations)-1]
 }
@@ -564,10 +567,6 @@ func (p *parser) handleHardenDetail(value string) bool {
 		return true
 	}
 	return true
-}
-
-func normalizeHardenName(value string) string {
-	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
 }
 
 func (p *parser) handleListItem(line string) bool {
@@ -729,11 +728,11 @@ func parseFrontMatter(lines []string) map[string]string {
 }
 
 func splitLines(text string) []string {
-	scanner := bufio.NewScanner(strings.NewReader(text))
-	scanner.Buffer(make([]byte, 1024), 1024*1024)
 	var lines []string
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
+	for text != "" {
+		line, rest, _ := strings.Cut(text, "\n")
+		lines = append(lines, strings.TrimSuffix(line, "\r"))
+		text = rest
 	}
 	return lines
 }
@@ -888,5 +887,5 @@ func noneToEmpty(value string) string {
 }
 
 func reviewFinding(id string, severity string, blocking string, summary string) corereview.Finding {
-	return corereview.Finding{ID: strings.TrimSpace(id), Severity: corereview.Severity(strings.TrimSpace(severity)), BlocksCompletion: strings.TrimSpace(blocking) == "blocks completion", Status: corereview.FindingOpen, Summary: strings.TrimSpace(summary)}
+	return corereview.Finding{ID: strings.TrimSpace(id), Severity: corereview.Severity(strings.TrimSpace(severity)), BlocksCompletion: strings.TrimSpace(blocking) == "blocks completion", Status: corereview.FindingOpen, Summary: cleanSpecValue(summary)}
 }

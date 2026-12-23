@@ -154,6 +154,39 @@ func TestConcurrentFinalizeKeepsOneReceipt(t *testing.T) {
 	if receipts != 1 {
 		t.Fatalf("receipt entries = %d, want 1: %+v", receipts, ledger.Entries)
 	}
+	archived, err := filepath.Glob(filepath.Join(root, ".scafld", "specs", "archive", "*", "race-finalize.md"))
+	if err != nil || len(archived) != 1 {
+		t.Fatalf("want one archive after concurrent finalization, got %v: %v", archived, err)
+	}
+	data, err := os.ReadFile(archived[0])
+	if err != nil || !bytes.Contains(data, []byte("status: completed\n")) || !bytes.Contains(data, []byte("Concurrent finalize")) {
+		t.Fatalf("archive missing or incomplete after concurrent finalization: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".scafld", "specs", "approved", "race-finalize.md")); !os.IsNotExist(err) {
+		t.Fatalf("expected approved spec to move to archive, got %v", err)
+	}
+	for _, replacement := range [][]byte{nil, bytes.ReplaceAll(data, []byte("Concurrent finalize"), []byte("Other contract"))} {
+		if replacement == nil {
+			if err := os.Remove(archived[0]); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(archived[0], replacement, 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, result := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+			if result.Err == nil || !strings.Contains(result.Stderr, "contract") {
+				t.Fatalf("replayed receipt without matching source: %+v", result)
+			}
+		}
+	}
+	if err := os.WriteFile(archived[0], data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+		if result.Err != nil {
+			t.Fatalf("intact receipt recovery failed: %s", result.Stderr)
+		}
+	}
 }
 
 func writeFakeCodexReviewer(t *testing.T) string {
@@ -255,4 +288,73 @@ func gitOutput(t *testing.T, root string, args ...string) string {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func TestFinalizeRecoversAuditedHumanReview(t *testing.T) {
+	bin, root := testBinary(t), t.TempDir()
+	run(t, bin, "init", "--root", root, "--no-agent-docs")
+	initGitWorkspace(t, root)
+	writeFile(t, root, "file.txt", "base\n")
+	gitCommitAll(t, root, "base")
+	writeFile(t, root, "file.txt", "changed\n")
+	const task = "reviewed-task"
+	run(t, bin, "plan", "--root", root, task, "--title", "Reviewed task", "--command", "test -f file.txt")
+	run(t, bin, "approve", "--root", root, task)
+	for range 2 {
+		run(t, bin, "build", "--root", root, task)
+	}
+	run(t, bin, "review", "--root", root, task, "--human-reviewed", "--reason", "Test operator checked the change")
+	request, err := json.Marshal(map[string]any{"task_id": task, "root": root, "scope_hint": []string{"file.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(root, ".scafld", "specs", "approved", task+".md")
+	original, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(specPath); err != nil {
+		t.Fatal(err)
+	}
+	for _, replacement := range [][]byte{nil, bytes.ReplaceAll(original, []byte("Reviewed task"), []byte("Changed title"))} {
+		if replacement != nil {
+			if err := os.WriteFile(specPath, replacement, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, r := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+			if r.Err == nil || !strings.Contains(r.Stderr, "stale") {
+				t.Fatalf("missing or replaced reviewed source accepted: %s", r.Stderr)
+			}
+		}
+	}
+	if err := os.WriteFile(specPath, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		for _, r := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+			if r.Err != nil && (i == 1 || !strings.Contains(r.Stderr, "anchor finalization")) {
+				t.Fatalf("finalize: %s", r.Stderr)
+			}
+		}
+	}
+
+	archived, err := filepath.Glob(filepath.Join(root, ".scafld", "specs", "archive", "*", task+".md"))
+	if err != nil || len(archived) != 1 {
+		t.Fatalf("archive after human review: %v %v", archived, err)
+	}
+	if err := os.Rename(archived[0], specPath); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runTwoFinalizeCommands(t, nil, bin, append(request, '\n')) {
+		if r.Err != nil {
+			t.Fatalf("completed source recovery: %s", r.Stderr)
+		}
+	}
+	if _, err := os.Stat(specPath); !os.IsNotExist(err) {
+		t.Fatal("completed source left in approved directory")
+	}
+	if _, err := os.Stat(archived[0]); err != nil {
+		t.Fatal(err)
+	}
 }

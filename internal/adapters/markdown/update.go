@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/spec"
@@ -15,6 +16,10 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 	if err != nil {
 		return nil, err
 	}
+	// The normalized model can contain decoded quotes, newlines and
+	// headings. Never reparse rendered historic values as document structure.
+	oldRounds, newRounds := previous.HardenRounds, next.HardenRounds
+	previous.HardenRounds, next.HardenRounds = nil, nil
 	previousDoc, err := splitDocument(string(Render(previous)))
 	if err != nil {
 		return nil, err
@@ -28,6 +33,14 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 		if previousDoc.segments[key] != nextSegment {
 			replacements[key] = nextSegment
 		}
+	}
+	if !reflect.DeepEqual(oldRounds, newRounds) {
+		const key = "section:harden rounds"
+		merged, err := mergeRoundHistory(currentDoc.segments[key], oldRounds, newRounds)
+		if err != nil {
+			return nil, err
+		}
+		replacements[key] = merged
 	}
 	if len(replacements) == 0 {
 		return current, nil
@@ -64,7 +77,29 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 		}
 		b.WriteString(replacement)
 	}
-	return []byte(b.String()), nil
+	assembled := b.String()
+	if _, err := splitDocument(assembled); err != nil {
+		return nil, err
+	}
+	data := []byte(assembled)
+	parsed, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	// Publication projects lifecycle evidence. It must not change the
+	// approved contract while retiring its only active source.
+	if next.Status == spec.StatusCompleted && spec.ContractDigest(parsed) != spec.ContractDigest(previous) {
+		return nil, fmt.Errorf("%w: completed archive would change the approved contract", ErrMalformedMarkdown)
+	}
+	if len(parsed.HardenRounds) != len(newRounds) {
+		return nil, fmt.Errorf("%w: hardening round count changed during save", ErrMalformedMarkdown)
+	}
+	for i, r := range newRounds {
+		if parsed.HardenRounds[i].ID != fallback(r.ID, "round") {
+			return nil, fmt.Errorf("%w: hardening round identity changed during save", ErrMalformedMarkdown)
+		}
+	}
+	return data, nil
 }
 
 type documentSections struct {
@@ -174,7 +209,8 @@ func splitDocument(text string) (documentSections, error) {
 
 func sectionKey(line string) string {
 	if match := phaseHeadingPattern.FindStringSubmatch(line); match != nil {
-		return "phase:" + fmt.Sprintf("phase%s", match[1])
+		_, id := phaseIdentity(match[1])
+		return "phase:" + id
 	}
 	return "section:" + strings.ToLower(strings.TrimSpace(strings.TrimPrefix(line, "## ")))
 }
@@ -303,4 +339,40 @@ func upsertPhaseStatus(segment string, status string) string {
 	out = append(out, insert...)
 	out = append(out, lines[insertAt:]...)
 	return strings.Join(out, "\n")
+}
+
+// Preserve source bytes of the unchanged prefix when appending or
+// completing a round. Re-rendering earlier records loses native quoting.
+func mergeRoundHistory(source string, previous, next []spec.HardenRound) (string, error) {
+	first := 0
+	for first < len(previous) && first < len(next) && reflect.DeepEqual(previous[first], next[first]) {
+		first++
+	}
+	var b strings.Builder
+	if first == 0 {
+		b.WriteString("## Harden Rounds\n\n")
+	} else {
+		end := len(source)
+		if first < len(previous) {
+			// Reuse the native grammar for legacy bullets, headings and fences.
+			p := newParser(nil)
+			if err := p.parseBody(splitLines(source)); err != nil {
+				return "", err
+			}
+			if len(p.roundStarts) != len(previous) {
+				return "", fmt.Errorf("%w: cannot identify hardening round boundary", ErrMalformedMarkdown)
+			}
+			end = spanLines(source)[p.roundStarts[first]].start
+		}
+		b.WriteString(strings.TrimRight(source[:end], "\r\n"))
+		b.WriteString("\n\n")
+	}
+	if len(next) == 0 {
+		b.WriteString("- none\n")
+	}
+	for _, round := range next[first:] {
+		renderHardenRound(&b, round)
+	}
+	b.WriteString("\n")
+	return b.String(), nil
 }

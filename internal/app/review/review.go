@@ -819,10 +819,11 @@ func runHumanReviewed(ctx context.Context, specs SpecStore, sessions SessionStor
 		return Output{}, err
 	}
 	ledger, err = sessions.Append(ctx, model.TaskID, session.Entry{
-		Type:     "review",
-		Status:   review.VerdictPass,
-		Reason:   "human-reviewed override: " + reason,
-		Provider: "human",
+		Type:         "review",
+		Status:       review.VerdictPass,
+		Reason:       "human-reviewed override: " + reason,
+		ReviewedSpec: spec.ContractDigest(model),
+		Provider:     "human",
 	}, now)
 	if err != nil {
 		return Output{}, err

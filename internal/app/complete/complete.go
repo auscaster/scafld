@@ -57,7 +57,7 @@ func Run(ctx context.Context, specs SpecStore, sessions SessionStore, workspace 
 	model = reconcile.FromSession(model, ledger)
 	nowTime := clock.Now().UTC()
 	now := nowTime.Format(time.RFC3339)
-	opts := reviewgate.Options{Now: nowTime}
+	opts := reviewgate.Options{Now: nowTime, LegacyComplete: true}
 	if workspace != nil {
 		seal, err := currentWorkspaceSeal(ctx, workspace)
 		if err != nil {

@@ -332,9 +332,13 @@ func writeFinalizeReadyTask(t *testing.T, taskID string) string {
 	if err := os.WriteFile(path, markdown.Render(model), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	loaded, _, err := (markdown.Store{Root: root}).Load(context.Background(), taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ledger := session.New(model.TaskID, "now").
 		WithEntry(session.Entry{Type: "review_override", Status: "accepted", Provider: "human", Reason: "operator reviewed the acceptance evidence"}).
-		WithEntry(session.Entry{Type: "review", Status: review.VerdictPass, Provider: "human"})
+		WithEntry(session.Entry{Type: "review", Status: review.VerdictPass, Provider: "human", ReviewedSpec: spec.ContractDigest(loaded)})
 	if err := (jsonstore.SessionStore{Root: root}).Save(context.Background(), ledger); err != nil {
 		t.Fatal(err)
 	}
@@ -858,14 +862,18 @@ func TestFinalizeArchivesSpecAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	model, _, err = specs.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	store := jsonstore.SessionStore{Root: root}
 	env := validReceiptEnvelope(t, "archive-task")
 	out := appfinalize.Output{Verdict: review.VerdictPass, Receipt: &env}
 	now := env.Body.MintedAt
-	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, specPath, out, now); err != nil {
+	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, "", out, now); err != nil {
+	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -889,6 +897,49 @@ func TestFinalizeArchivesSpecAndIsIdempotent(t *testing.T) {
 	}
 	if len(ledger.Entries) != 2 || ledger.Entries[0].Type != session.EntryReceipt || ledger.Entries[1].Type != "complete" {
 		t.Fatalf("idempotent finalization appended duplicate evidence: %+v", ledger.Entries)
+	}
+}
+
+func TestConcurrentSameReceiptArchivesExactlyOnce(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	ctx := context.Background()
+	specs := markdown.Store{Root: root}
+	model := spec.Model{TaskID: "archive-task", Title: "Archive Task", Summary: strings.Repeat("evidence", 16384), Status: spec.StatusReview}
+	source, err := specs.CreateDraft(ctx, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, _, err = specs.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := jsonstore.SessionStore{Root: root}
+	env := validReceiptEnvelope(t, model.TaskID)
+	out := appfinalize.Output{Verdict: review.VerdictPass, Receipt: &env}
+	const callers = 12
+	start := make(chan struct{})
+	results := make(chan error, callers)
+	for range callers {
+		go func() {
+			<-start
+			_, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, env.Body.MintedAt)
+			results <- err
+		}()
+	}
+	close(start)
+	for range callers {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	archived, path, err := specs.Load(ctx, model.TaskID)
+	if err != nil || archived.Status != spec.StatusCompleted || archived.Summary != model.Summary || path == source {
+		t.Fatalf("archived spec at %q status=%s summary bytes=%d err=%v", path, archived.Status, len(archived.Summary), err)
+	}
+	ledger, err := store.Load(ctx, model.TaskID)
+	if err != nil || !ledger.LedgerValid || len(ledger.Entries) != 2 || ledger.Entries[0].Type != session.EntryReceipt || ledger.Entries[1].Type != "complete" {
+		t.Fatalf("invalid or duplicate receipt after concurrent finalization: %v", err)
 	}
 }
 
@@ -1218,4 +1269,60 @@ func validReceiptEnvelope(t *testing.T, taskID string) receipt.Envelope {
 	}
 	body.LedgerHead = session.NextLedgerHead(session.LedgerGenesisHead(), digest)
 	return receipt.Envelope{Body: body, Signature: receipt.DetachedSignature{Alg: receipt.SignatureAlgorithm, KeyID: "key", Sig: "sig"}}
+}
+
+func TestArchiveRejectsMissingOrReplacedContract(t *testing.T) {
+	t.Parallel()
+	for _, replaced := range []bool{false, true} {
+		root := t.TempDir()
+		ctx := context.Background()
+		store := jsonstore.SessionStore{Root: root}
+		specs := markdown.Store{Root: root}
+		model := spec.Model{TaskID: "archive-task", Title: "Original", Summary: "A completed task", Status: spec.StatusReview}
+		env := validReceiptEnvelope(t, model.TaskID)
+		out := appfinalize.Output{Verdict: review.VerdictPass, Receipt: &env}
+		if replaced {
+			other := model
+			other.Title = "Different"
+			if _, err := specs.CreateDraft(ctx, other); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, env.Body.MintedAt)
+		if err == nil {
+			t.Fatal("a missing or replaced contract cannot be archived")
+		}
+		if !replaced && !errors.Is(err, markdown.ErrSpecNotFound) {
+			t.Fatal(err)
+		}
+		if replaced {
+			current, _, err := specs.Load(ctx, model.TaskID)
+			if err != nil || current.Title != "Different" || current.Status == spec.StatusCompleted {
+				t.Fatalf("replaced contract changed: %+v %v", current, err)
+			}
+		}
+	}
+}
+
+func TestRecoveryMatchesSpecFreeReceiptToSyntheticContract(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	ctx := context.Background()
+	req := Request{TaskID: "spec-free", Root: root}
+	store := markdown.Store{Root: root}
+	model, ok, err := loadGateModel(ctx, store, req)
+	if err != nil || ok {
+		t.Fatalf("expected synthetic model: %v", err)
+	}
+	env := validReceiptEnvelope(t, req.TaskID)
+	env.Body.SpecFingerprint = specFingerprint(model, env.Body.Scope)
+	ledger := session.New(req.TaskID, env.Body.MintedAt)
+	ledger.Entries = []session.Entry{{Type: "review", Status: "pass", Provider: env.Body.Reviewer.Provider, ReviewedSpec: spec.ContractDigest(model)}, {Type: session.EntryReceipt}}
+	if err := verifyRecoveryContract(req.TaskID, model, false, ledger, env.Body); err != nil {
+		t.Fatal(err)
+	}
+	ledger.Entries[0].ReviewedSpec = spec.ContractDigest(spec.Model{TaskID: req.TaskID, Title: "A real task"})
+	if err := verifyRecoveryContract(req.TaskID, model, false, ledger, env.Body); err == nil {
+		t.Fatal("missing required spec authorized")
+	}
 }
