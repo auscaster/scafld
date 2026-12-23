@@ -729,6 +729,9 @@ func checkVerifyJSON(t *testing.T, args []string, want int, mode, reason string)
 		t.Fatalf("unexpected result %s", stdout.String())
 	}
 	if mode == "self_check" {
+		if home := os.Getenv("SCAFLD_CONFIG_HOME"); home != "" && strings.Contains(stdout.String(), home) {
+			t.Fatal("self-check disclosed the host key location")
+		}
 		if result.Result.Passed != nil || result.Result.Policy == "" {
 			t.Fatalf("unexpected wiring result %s", stdout.String())
 		}
@@ -748,4 +751,9 @@ func TestVerifyJSON(t *testing.T) {
 	checkVerifyJSON(t, []string{"--json", "--target"}, 2, "", "--target requires a value")
 	checkVerifyJSON(t, []string{"--target", "--json"}, 2, "", "--target requires a value")
 	checkVerifyJSON(t, append(args, "--trusted-keys", filepath.Join(fixture.root, "absent")), 2, "", "absent")
+	for _, option := range []string{"--target", "--trusted-keys", "--acceptance-root", "--material-ref", "--root"} {
+		checkVerifyJSON(t, []string{"--json", "--self-check", option, "--root", fixture.root}, 2, "", option+" requires a value")
+	}
+	t.Setenv("SCAFLD_CONFIG_HOME", fixture.receiptPath)
+	checkVerifyJSON(t, []string{"--json", "--self-check", "--root", fixture.root}, 0, "self_check", "")
 }

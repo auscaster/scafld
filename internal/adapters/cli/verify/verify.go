@@ -73,6 +73,9 @@ func Handler() func(context.Context, []string, io.Writer, io.Writer) int {
 				return failure(2, err.Error())
 			}
 			if opts.JSON {
+				// Error details in the human diagnostics may contain private host paths.
+				signingStatus, _, _ := strings.Cut(report.SigningKeyStatus, ": ")
+				trustStatus, _, _ := strings.Cut(report.TrustedKeysStatus, ": ")
 				return output.EncodeEnvelope(stdout, envelope.Envelope[map[string]any]{
 					OK:      true,
 					Command: "verify",
@@ -82,8 +85,8 @@ func Handler() func(context.Context, []string, io.Writer, io.Writer) int {
 						"workflow_installed":  report.WorkflowInstalled,
 						"workflow_path":       report.WorkflowPath,
 						"trusted_keys_path":   report.TrustedKeysPath,
-						"trusted_keys_status": report.TrustedKeysStatus,
-						"signing_key_status":  report.SigningKeyStatus,
+						"trusted_keys_status": trustStatus,
+						"signing_key_status":  signingStatus,
 						"key_lifecycle": map[string]int{
 							"active":  report.KeyLifecycle.Active,
 							"revoked": report.KeyLifecycle.Revoked,
@@ -406,7 +409,7 @@ func Parse(args []string) (Options, error) {
 		case arg == "--material-only":
 			opts.MaterialOnly = true
 		case arg == "--target":
-			if i+1 >= len(args) || args[i+1] == "--json" {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
 				return Options{}, errors.New("--target requires a value")
 			}
 			opts.Target = args[i+1]
@@ -414,7 +417,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--target="):
 			opts.Target = strings.TrimPrefix(arg, "--target=")
 		case arg == "--material-ref":
-			if i+1 >= len(args) || args[i+1] == "--json" {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
 				return Options{}, errors.New("--material-ref requires a value")
 			}
 			opts.MaterialRef = args[i+1]
@@ -422,7 +425,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--material-ref="):
 			opts.MaterialRef = strings.TrimPrefix(arg, "--material-ref=")
 		case arg == "--acceptance-root":
-			if i+1 >= len(args) || args[i+1] == "--json" {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
 				return Options{}, errors.New("--acceptance-root requires a value")
 			}
 			opts.AcceptanceRoot = args[i+1]
@@ -430,7 +433,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--acceptance-root="):
 			opts.AcceptanceRoot = strings.TrimPrefix(arg, "--acceptance-root=")
 		case arg == "--root":
-			if i+1 >= len(args) || args[i+1] == "--json" {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
 				return Options{}, errors.New("--root requires a value")
 			}
 			opts.Root = args[i+1]
@@ -438,7 +441,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--root="):
 			opts.Root = strings.TrimPrefix(arg, "--root=")
 		case arg == "--trusted-keys":
-			if i+1 >= len(args) || args[i+1] == "--json" {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
 				return Options{}, errors.New("--trusted-keys requires a value")
 			}
 			opts.TrustedKeys = args[i+1]
