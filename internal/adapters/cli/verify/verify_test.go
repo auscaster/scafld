@@ -741,6 +741,7 @@ func checkVerifyJSON(t *testing.T, args []string, want int, mode, reason string)
 }
 
 func TestVerifyJSON(t *testing.T) {
+	t.Setenv("SCAFLD_CONFIG_HOME", t.TempDir())
 	fixture := newMaterialRefVerifyFixture(t)
 	args := []string{"--json", "--root", fixture.root, fixture.receiptPath, "--target", fixture.base, "--material-ref", fixture.head, "--trusted-keys", fixture.trustedKeysPath}
 	checkVerifyJSON(t, append(args, "--acceptance-root", fixture.acceptanceRoot), 0, "full", "")
@@ -756,4 +757,16 @@ func TestVerifyJSON(t *testing.T) {
 	}
 	t.Setenv("SCAFLD_CONFIG_HOME", fixture.receiptPath)
 	checkVerifyJSON(t, []string{"--json", "--self-check", "--root", fixture.root}, 0, "self_check", "")
+}
+
+func TestParseVerifyPathStartingWithHyphen(t *testing.T) {
+	opts, err := Parse([]string{"--root", "-workspace", "--trusted-keys", "--local-keys", "--target", "main"})
+	if err != nil || opts.Root != "-workspace" || opts.TrustedKeys != "--local-keys" || opts.Target != "main" {
+		t.Fatalf("verify paths: %+v %v", opts, err)
+	}
+	for _, flag := range []string{"--root=/tmp", "--material-only", "--self-check", "--ci", "--trusted-keys"} {
+		if _, err := Parse([]string{"--target", flag}); err == nil {
+			t.Fatalf("consumed %q as a value", flag)
+		}
+	}
 }

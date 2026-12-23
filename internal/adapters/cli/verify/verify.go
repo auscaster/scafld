@@ -394,6 +394,17 @@ var acceptanceSecretEnvKeys = []string{
 	"GITHUB_TOKEN",
 }
 
+// A following option (including a global --root appended by a launcher)
+// cannot supply a missing value. Paths may otherwise begin with a hyphen.
+func verifyValue(value string) bool {
+	name, _, _ := strings.Cut(value, "=")
+	switch name {
+	case "--json", "--ci", "--self-check", "--material-only", "--target", "--material-ref", "--acceptance-root", "--root", "--trusted-keys":
+		return false
+	}
+	return strings.TrimSpace(value) != ""
+}
+
 // Parse parses verify command arguments.
 func Parse(args []string) (Options, error) {
 	var opts Options
@@ -409,7 +420,7 @@ func Parse(args []string) (Options, error) {
 		case arg == "--material-only":
 			opts.MaterialOnly = true
 		case arg == "--target":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--target requires a value")
 			}
 			opts.Target = args[i+1]
@@ -417,7 +428,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--target="):
 			opts.Target = strings.TrimPrefix(arg, "--target=")
 		case arg == "--material-ref":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--material-ref requires a value")
 			}
 			opts.MaterialRef = args[i+1]
@@ -425,7 +436,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--material-ref="):
 			opts.MaterialRef = strings.TrimPrefix(arg, "--material-ref=")
 		case arg == "--acceptance-root":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--acceptance-root requires a value")
 			}
 			opts.AcceptanceRoot = args[i+1]
@@ -433,7 +444,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--acceptance-root="):
 			opts.AcceptanceRoot = strings.TrimPrefix(arg, "--acceptance-root=")
 		case arg == "--root":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--root requires a value")
 			}
 			opts.Root = args[i+1]
@@ -441,7 +452,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--root="):
 			opts.Root = strings.TrimPrefix(arg, "--root=")
 		case arg == "--trusted-keys":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--trusted-keys requires a value")
 			}
 			opts.TrustedKeys = args[i+1]
