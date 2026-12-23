@@ -379,7 +379,7 @@ func TestReviewPreservesRequestedBudgetWhenProviderOmitsCaps(t *testing.T) {
 			Summary:   "No open completion blockers.",
 			Findings:  []corereview.Finding{},
 			AttackLog: attackLogEntries(6),
-			Budget:    corereview.Budget{ActualAttackAngles: 6},
+			Budget:    corereview.Budget{ActualAttackAngles: 6, Depth: "light"},
 		}, nil
 	})
 	out, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), provider, fakeClock{}, Input{TaskID: "task", MaxFindings: 12, MinAttackAngles: 6, ReviewDepth: "standard"})
@@ -662,7 +662,7 @@ func TestReviewProviderPacketRepairArtifactCanBeAcceptedWithoutProviderRerun(t *
 		path:  filepath.Join(root, ".scafld", "specs", "active", taskID+".md"),
 	}
 	sessions := &fakeSessions{}
-	rejected := "{\"not\":\"a review dossier\"}"
+	rejected := corereview.EncodeDossier(passingDossierWithAttackCount(2))
 	_, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
 		return corereview.Dossier{}, reviewPacketRepairErr{
 			err: errors.New("provider returned output without submit_review"),
@@ -1556,7 +1556,7 @@ func TestWorkspaceMutationGuardPreservesProviderFindings(t *testing.T) {
 	specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}
 	workspace := &fakeWorkspace{snapshots: [][]string{{}, {"?? hash-new added"}}}
 	providerPacket := blockingDossier("provider-finding", "provider bug")
-	out, err := Run(context.Background(), specs, &fakeSessions{}, workspace, fakeProvider{packet: providerPacket}, fakeClock{}, "task")
+	out, err := RunWithInput(context.Background(), specs, &fakeSessions{}, workspace, fakeProvider{packet: providerPacket}, fakeClock{}, Input{TaskID: "task", MaxFindings: 1, MinAttackAngles: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1921,5 +1921,94 @@ func TestVerifyWithoutRepairAndUnreadableBlockers(t *testing.T) {
 		if entry.Type == "review_attempt" {
 			t.Fatal("started provider attempt without evidence")
 		}
+	}
+}
+
+func TestReviewStartsFreshAfterApprovalBoundary(t *testing.T) {
+	t.Parallel()
+	for _, boundary := range []string{"approval", session.EntryWorkspaceBaseline, "fail", "cancel", "complete"} {
+		t.Run(boundary, func(t *testing.T) {
+			prior := blockingDossier("old", "obsolete decision")
+			ledger := session.New("task", "now").
+				WithEntry(session.Entry{Type: "review", Status: corereview.VerdictFail, ReviewPacket: corereview.EncodeDossier(prior)}).
+				WithEntry(session.Entry{Type: boundary}).
+				WithEntry(session.Entry{Type: "build", Status: string(spec.StatusReview)})
+			mode, targets, err := reviewTargets(ledger, Input{})
+			if err != nil || mode != corereview.ModeDiscover || len(targets) != 0 {
+				t.Fatalf("old review leaked: %s %+v %v", mode, targets, err)
+			}
+			if boundary != "approval" {
+				return
+			}
+			provider := &promptProvider{packet: passingDossierWithAttackCount(6)}
+			specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}
+			out, err := RunWithInput(context.Background(), specs, &fakeSessions{ledger: ledger}, cleanWorkspace(), provider, fakeClock{}, Input{TaskID: "task", UseConfiguredMinimum: true, MinAttackAngles: 6})
+			if err != nil || out.Mode != corereview.ModeDiscover || out.Budget.MinAttackAngles != 6 || strings.Contains(provider.req.Prompt, "obsolete decision") {
+				t.Fatalf("fresh review %+v %v", out, err)
+			}
+		})
+	}
+}
+
+func TestPacketRepairCannotReplaceIndependentFailure(t *testing.T) {
+	t.Parallel()
+	specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}, path: filepath.Join(t.TempDir(), ".scafld", "specs", "active", "task.md")}
+	fail := corereview.EncodeDossier(blockingDossier("race", "lost write"))
+	pass := corereview.EncodeDossier(passingDossier())
+	for name, original := range map[string]string{
+		"failure":    fail,
+		"missing":    "{}",
+		"ambiguous":  strings.Replace(pass, "{", "{\"verdict\":\"fail\",", 1),
+		"incomplete": strings.Replace(fail, "\"blocks_completion\":true", "\"blocks_completion\":null", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			sessions := &fakeSessions{}
+			provider := providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
+				return corereview.Dossier{}, reviewPacketRepairErr{err: errors.New("missing submission"), source: providerpacket.Source{
+					Provider: "test", Model: "test-1", ExpectedSchema: "ReviewDossier", ExpectedSubmitTool: "submit_review", RejectedText: original,
+				}}
+			})
+			_, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), provider, fakeClock{}, Input{TaskID: "task", MinAttackAngles: 1, ProviderName: "test", ProviderModel: "test-1", ReviewDepth: "deep"})
+			var problem gate.Error
+			if !errors.As(err, &problem) {
+				t.Fatalf("expected failed attempt: %v", err)
+			}
+			entry := latestReviewAttemptEntry(t, sessions.ledger, "failed")
+			if name != "failure" {
+				if entry.CanonicalResponseSHA256 != "" || problem.Failure.RepairAction != nil {
+					t.Fatal("offered repair without a decision")
+				}
+				return
+			}
+			data, err := os.ReadFile(entry.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := packetrepair.Decode(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			retry := func(packet string) (Output, error) {
+				a.RejectedText = packet
+				a.RepairedPacket = json.RawMessage(packet)
+				encoded, err := packetrepair.Encode(a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(entry.Path, encoded, 0600); err != nil {
+					t.Fatal(err)
+				}
+				return RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), nil, fakeClock{}, Input{TaskID: "task", RepairPacketPath: entry.Path})
+			}
+			for _, forged := range []string{pass, strings.ReplaceAll(fail, "lost write", "other issue"), strings.Replace(fail, "test attack", "different attack", 1)} {
+				if _, err := retry(forged); !errors.Is(err, ErrReviewRepairPacketInvalid) {
+					t.Fatalf("replacement: %v", err)
+				}
+			}
+			out, err := retry(fail)
+			if err != nil || out.Verdict != corereview.VerdictFail || out.Budget.Depth != "deep" || len(out.Findings) != 1 || out.Findings[0].ID != "race" {
+				t.Fatalf("original: %+v %v", out, err)
+			}
+		})
 	}
 }

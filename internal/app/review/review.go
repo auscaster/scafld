@@ -259,6 +259,9 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 		reason, diagnosticPath := diagnostics.FailureReason("review workspace snapshot failed", mutationErr, 240)
 		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, mutationErr, "review workspace snapshot failed", mutationErr.Error())
 	}
+	// A host-side failure is mandatory and cannot supply provider coverage.
+	dossier = applyRequestedBudget(dossier, reviewBudget(input, 0, 0))
+	budgetErr := validateRequestedBudget(dossier)
 	if mutated := coreworkspace.MutationStrings(reviewBlockingMutations(beforeFull, afterFull, scope, path)); len(mutated) > 0 {
 		dossier.Findings = append(dossier.Findings, workspaceMutationFinding(mutated))
 		dossier.AttackLog = append(dossier.AttackLog, review.AttackLogEntry{Target: "workspace mutation guard", Attack: "compare pre-review and post-review workspace snapshots", Result: review.AttackResultFinding, Notes: strings.Join(mutated, ", ")})
@@ -270,13 +273,19 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 		if dossier.Provider == "" {
 			dossier.Provider = "scafld"
 		}
-		err = nil
+		dossier.Budget.ActualFindings = len(dossier.Findings)
+		dossier.Budget.ActualAttackAngles = len(dossier.AttackLog)
+		if budgetErr != nil {
+			dossier.Summary = appendSummary(dossier.Summary, budgetErr.Error())
+		}
+		// The mutation itself forces a failed verdict even if the
+		// provider failed or supplied an incomplete response.
+		err, budgetErr = nil, nil
 	}
-	dossier = applyRequestedBudget(dossier, reviewBudget(input, 0, 0))
 	if err != nil {
 		reason, diagnosticPath := diagnostics.FailureReason("review provider failed", err, 240)
 		var repairAction *gate.RepairAction
-		if repairPath, ok := writeReviewPacketRepairArtifact(path, model, attempt, err); ok {
+		if repairPath, ok := writeReviewPacketRepairArtifact(path, model, &attempt, err); ok {
 			diagnosticPath = repairPath
 			reason = diagnostics.CompactOneLine("review provider failed: "+err.Error()+" (repair artifact: "+repairPath+")", 240)
 			action := packetrepair.ReviewAction(model.TaskID, repairPath)
@@ -293,7 +302,7 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 		reason, diagnosticPath := diagnostics.FailureReason("review dossier invalid", err, 240)
 		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier invalid", err.Error())
 	}
-	if err := validateRequestedBudget(dossier); err != nil {
+	if err := budgetErr; err != nil {
 		reason, diagnosticPath := diagnostics.FailureReason("review dossier budget invalid", err, 240)
 		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier budget invalid", err.Error())
 	}
@@ -415,8 +424,8 @@ func runRepairedReviewPacket(ctx context.Context, specs SpecStore, sessions Sess
 		return Output{}, reviewRepairPacketGateError(model, errors.New("latest review attempt is not a failed provider packet"), state.Evidence, "latest review_attempt failed with a repair artifact", fallbackString(state.Actual, string(state.Kind)), []string{"run scafld handoff " + model.TaskID + " to inspect the current review gate"})
 	}
 	attempt := state.LatestAttempt
-	if attempt.Entry.ReviewBudget == nil {
-		err := errors.New("failed attempt has no recorded review budget")
+	if attempt.Entry.ReviewBudget == nil || attempt.Entry.CanonicalResponseSHA256 == "" {
+		err := errors.New("failed attempt has no recorded review budget or original response digest")
 		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "original review budget", err.Error(), []string{"run a fresh independent review"})
 	}
 	packet, err := packetrepair.Load(packetPath, packetrepair.Identity{TaskID: model.TaskID, Gate: "review", AttemptID: attempt.AttemptID})
@@ -424,7 +433,7 @@ func runRepairedReviewPacket(ctx context.Context, specs SpecStore, sessions Sess
 		action := packetrepair.ReviewAction(model.TaskID, packetPath)
 		return Output{}, reviewRepairPacketGateErrorWithAction(model, err, []string{packetPath}, "repair artifact for latest failed review attempt with repaired_packet set to one ReviewDossier", err.Error(), []string{"repair " + packetPath + " or use the artifact from scafld handoff " + model.TaskID}, &action)
 	}
-	dossier, err := review.ParseText(string(packet))
+	dossier, err := review.ParseRecoveryDossier(string(packet))
 	if err != nil {
 		action := packetrepair.ReviewAction(model.TaskID, packetPath)
 		return Output{}, reviewRepairPacketGateErrorWithAction(model, err, []string{packetPath}, "valid ReviewDossier repaired_packet", err.Error(), []string{"repair the ReviewDossier JSON in " + packetPath}, &action)
@@ -437,6 +446,10 @@ func runRepairedReviewPacket(ctx context.Context, specs SpecStore, sessions Sess
 	dossier = applyRequestedBudget(dossier, *attempt.Entry.ReviewBudget)
 	if err := validateRequestedBudget(dossier); err != nil {
 		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "provider packet within the original review budget", err.Error(), []string{"run a fresh independent review if the original response did not satisfy the requested limits"})
+	}
+	if review.CanonicalResponseSHA256(dossier) != attempt.Entry.CanonicalResponseSHA256 {
+		err := errors.New("repaired packet changes the original provider response")
+		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "same independent review decision and evidence", err.Error(), []string{"restore the original response or run a fresh independent review"})
 	}
 	if err := ensureRepairAttemptStillCurrent(ctx, workspace, model, attempt); err != nil {
 		return Output{}, err
@@ -536,9 +549,27 @@ func repairedAttemptSeal(ctx context.Context, workspace WorkspaceStatus, attempt
 	return seal, material, true, nil
 }
 
-func writeReviewPacketRepairArtifact(specPath string, model spec.Model, attempt reviewgate.Attempt, err error) (string, bool) {
+// Only a complete provider decision can be recovered. Bind it before
+// exposing the editable artifact. Neither field in that file is authority.
+func writeReviewPacketRepairArtifact(specPath string, model spec.Model, attempt *reviewgate.Attempt, err error) (string, bool) {
+	source, ok := packetrepair.SourceFromError(err)
+	if !ok || attempt.Entry.ReviewBudget == nil || source.ExpectedSchema != "ReviewDossier" ||
+		source.Provider == "" || source.Provider != attempt.Provider || source.Model == "" ||
+		(attempt.Model != "" && source.Model != attempt.Model) {
+		return "", false
+	}
+	original, parseErr := review.ParseRecoveryDossier(source.RejectedText)
+	if parseErr != nil || original.Mode != attempt.Mode ||
+		(original.Provider != "" && original.Provider != source.Provider) ||
+		(original.Model != "" && original.Model != source.Model) {
+		return "", false
+	}
+	original = applyRequestedBudget(original, *attempt.Entry.ReviewBudget)
+	if validateRequestedBudget(original) != nil {
+		return "", false
+	}
 	root := packetrepair.RootFromSpecPath(specPath)
-	return packetrepair.WriteArtifact(packetrepair.ArtifactInput{
+	path, written := packetrepair.WriteArtifact(packetrepair.ArtifactInput{
 		Root:          root,
 		TaskID:        model.TaskID,
 		Name:          "provider-packet-repair-review-" + attempt.AttemptID,
@@ -547,6 +578,11 @@ func writeReviewPacketRepairArtifact(specPath string, model spec.Model, attempt 
 		Err:           err,
 		AcceptCommand: func(path string) string { return reviewgate.RepairPacketCommand(model.TaskID, path) },
 	})
+	if written {
+		attempt.Model = source.Model
+		attempt.Entry.CanonicalResponseSHA256 = review.CanonicalResponseSHA256(original)
+	}
+	return path, written
 }
 
 func reviewContextGateError(model spec.Model, err error) error {
@@ -782,7 +818,13 @@ func recordReviewDossier(ctx context.Context, specs SpecStore, sessions SessionS
 		entry.ReviewedScope = append([]string(nil), material.Scope...)
 		entry.ReviewedMaterialDigest = material.Digest
 	}
-	ledger, err := sessions.AppendTransaction(writeCtx, model.TaskID, now, func(session.Session) ([]session.Entry, error) {
+	ledger, err := sessions.AppendTransaction(writeCtx, model.TaskID, now, func(current session.Session) ([]session.Entry, error) {
+		if attempt.Status == reviewgate.AttemptStatusFailed {
+			latest, ok := reviewgate.LatestAttempt(current, reviewgate.Options{})
+			if !ok || latest.Status != attempt.Status || latest.AttemptID != attempt.AttemptID || latest.Entry.CanonicalResponseSHA256 != attempt.Entry.CanonicalResponseSHA256 {
+				return nil, fmt.Errorf("%w: review attempt changed during recovery", ErrReviewRepairPacketInvalid)
+			}
+		}
 		return []session.Entry{
 			reviewgate.AcceptedAttemptEntry(attempt, "review dossier accepted for recording"),
 			entry,

@@ -2,11 +2,11 @@ package review
 
 import (
 	"fmt"
-	"github.com/nilstate/scafld/v2/internal/core/reviewgate"
-	"github.com/nilstate/scafld/v2/internal/core/session"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/review"
+	"github.com/nilstate/scafld/v2/internal/core/reviewgate"
+	"github.com/nilstate/scafld/v2/internal/core/session"
 )
 
 func reviewMode(input Input, hasBlockers bool) review.Mode {
@@ -36,11 +36,7 @@ func reviewMode(input Input, hasBlockers bool) review.Mode {
 // failed review must not turn a repair into a fresh discovery pass.
 func reviewTargets(ledger session.Session, input Input) (review.Mode, []review.Finding, error) {
 	var findings []review.Finding
-	for i := len(ledger.Entries) - 1; i >= 0; i-- {
-		entry := ledger.Entries[i]
-		if entry.Type != "review" {
-			continue
-		}
+	if entry, found := reviewgate.LatestReview(ledger); found {
 		dossier, ok := reviewgate.ReviewDossier(entry)
 		if entry.Status == review.VerdictFail && (!ok || dossier.Verdict != review.VerdictFail || review.OpenBlockerCount(dossier.Findings) == 0) {
 			return "", nil, fmt.Errorf("previous failed review has no readable blocker evidence")
@@ -50,7 +46,6 @@ func reviewTargets(ledger session.Session, input Input) (review.Mode, []review.F
 				findings = append(findings, f)
 			}
 		}
-		break
 	}
 	mode := reviewMode(input, len(findings) > 0)
 	if mode != review.ModeVerify {
@@ -76,7 +71,7 @@ func applyRequestedBudget(dossier review.Dossier, requested review.Budget) revie
 	if requested.MinAttackAngles > 0 {
 		dossier.Budget.MinAttackAngles = requested.MinAttackAngles
 	}
-	if strings.TrimSpace(dossier.Budget.Depth) == "" {
+	if requested.Depth != "" {
 		dossier.Budget.Depth = requested.Depth
 	}
 	dossier.Budget.ActualFindings = len(dossier.Findings)

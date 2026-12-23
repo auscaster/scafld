@@ -391,6 +391,69 @@ func decodeDossierStrict(data []byte, raw string) (Dossier, error) {
 	return NormalizeDossier(dossier), nil
 }
 
+// ParseRecoveryDossier requires one unambiguous JSON response with explicit
+// provider decisions. The ordinary reader also understands historical records
+// with omitted fields and can infer defaults that cannot prove a decision.
+func ParseRecoveryDossier(text string) (Dossier, error) {
+	invalid := fmt.Errorf("%w: repair requires one complete, explicit provider response", ErrInvalidDossier)
+	var wire struct {
+		Verdict  *string `json:"verdict"`
+		Findings []struct {
+			Blocks *bool `json:"blocks_completion"`
+		} `json:"findings"`
+		AttackLog []json.RawMessage `json:"attack_log"`
+	}
+	if json.Unmarshal([]byte(text), &wire) != nil || wire.Verdict == nil || (*wire.Verdict != VerdictPass && *wire.Verdict != VerdictFail) || wire.Findings == nil || len(wire.AttackLog) == 0 {
+		return Dossier{}, invalid
+	}
+	for _, f := range wire.Findings {
+		if f.Blocks == nil {
+			return Dossier{}, invalid
+		}
+	}
+	if !uniqueFields(json.NewDecoder(strings.NewReader(text))) {
+		return Dossier{}, invalid
+	}
+
+	dossier, err := decodeDossierStrict([]byte(text), text)
+	if err != nil {
+		return Dossier{}, err
+	}
+	if err := ValidateDossier(dossier); err != nil {
+		return Dossier{}, err
+	}
+	return dossier, nil
+}
+
+// encoding/json normally accepts repeated keys, keeping the last value.
+// Reject ambiguous objects, including keys that differ only in case.
+func uniqueFields(dec *json.Decoder) bool {
+	tok, err := dec.Token()
+	if err != nil {
+		return false
+	}
+	delimiter, ok := tok.(json.Delim)
+	if !ok {
+		return true
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if delimiter == '{' {
+			key, err := dec.Token()
+			name, ok := key.(string)
+			if err != nil || !ok || strings.IndexFunc(name, func(r rune) bool { return r > 127 }) >= 0 || strings.ToLower(name) != name || seen[name] {
+				return false
+			}
+			seen[name] = true
+		}
+		if !uniqueFields(dec) {
+			return false
+		}
+	}
+	_, err = dec.Token()
+	return err == nil
+}
+
 // NormalizeDossier fills derived defaults without hiding invalid provider shape.
 func NormalizeDossier(dossier Dossier) Dossier {
 	for i := range dossier.Findings {

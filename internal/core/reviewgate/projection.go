@@ -352,17 +352,13 @@ foundRepair:
 	if repairIdx < 0 {
 		return reviewRepairWindow{}, false
 	}
-	for i := repairIdx - 1; i >= 0; i-- {
-		entry := ledger.Entries[i]
-		switch entry.Type {
-		case "review":
-			dossier, ok := ReviewDossier(entry)
-			return reviewRepairWindow{RepairEntry: repairEntry, ReviewEntry: entry, Dossier: dossier, HasDossier: ok}, true
-		case "approval", session.EntryWorkspaceBaseline, "fail", "cancel", "complete":
-			return reviewRepairWindow{}, false
-		}
+	ledger.Entries = ledger.Entries[:repairIdx]
+	entry, found := LatestReview(ledger)
+	if !found {
+		return reviewRepairWindow{}, false
 	}
-	return reviewRepairWindow{}, false
+	dossier, ok := ReviewDossier(entry)
+	return reviewRepairWindow{RepairEntry: repairEntry, ReviewEntry: entry, Dossier: dossier, HasDossier: ok}, true
 }
 
 func reviewRepairEvidenceChanged(model spec.Model, failed session.Entry, opts Options) bool {
@@ -499,7 +495,9 @@ func AcceptedAttemptEntry(attempt Attempt, reason string) session.Entry {
 
 // FailedAttemptEntry closes a provider attempt that did not produce an accepted dossier.
 func FailedAttemptEntry(attempt Attempt, reason string, diagnosticPath string) session.Entry {
-	return closeAttemptEntry(attempt, AttemptStatusFailed, reason, diagnosticPath)
+	entry := closeAttemptEntry(attempt, AttemptStatusFailed, reason, diagnosticPath)
+	entry.CanonicalResponseSHA256 = attempt.Entry.CanonicalResponseSHA256
+	return entry
 }
 
 // AbandonedAttemptEntry closes a stale running attempt before a new attempt starts.
@@ -623,17 +621,18 @@ func latestGateEvent(ledger session.Session) (session.Entry, bool) {
 	return session.Entry{}, false
 }
 
-func priorReviewExists(ledger session.Session) bool {
+// LatestReview spans repair builds within the current approval only.
+func LatestReview(ledger session.Session) (session.Entry, bool) {
 	for i := len(ledger.Entries) - 1; i >= 0; i-- {
 		entry := ledger.Entries[i]
 		switch entry.Type {
 		case "review":
-			return true
+			return entry, true
 		case "approval", session.EntryWorkspaceBaseline, "fail", "cancel", "complete":
-			return false
+			return session.Entry{}, false
 		}
 	}
-	return false
+	return session.Entry{}, false
 }
 
 func attemptLeaseExpiresAt(entry session.Entry, opts Options) (time.Time, bool) {

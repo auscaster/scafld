@@ -13,7 +13,7 @@ import (
 // only be checked against the limits of its own provider attempt.
 func ReviewAttemptAction(taskID string, state reviewgate.State) (gate.RepairAction, bool) {
 	path := strings.TrimSpace(state.LatestAttempt.DiagnosticPath)
-	if state.Kind != reviewgate.KindAttemptFailed || state.LatestAttempt.Entry.ReviewBudget == nil || !LooksLikeArtifactPath("review", path) {
+	if state.Kind != reviewgate.KindAttemptFailed || state.LatestAttempt.Entry.ReviewBudget == nil || state.LatestAttempt.Entry.CanonicalResponseSHA256 == "" || !LooksLikeArtifactPath("review", path) {
 		return gate.RepairAction{}, false
 	}
 	return ReviewAction(taskID, path), true

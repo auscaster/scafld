@@ -216,8 +216,13 @@ failure remains in scope. For example, after fixing one blocker, the default
 minimum falls from six checks to one. An explicit `--min-attack-angles` wins.
 Discovery and requests without known blockers retain the normal minimum.
 When there is no repair to verify, check the approved scope for material failures.
-A repaired provider response must meet the limits recorded on the original
-attempt. Older failed attempts without that record need a fresh review.
+A new approval or workspace baseline starts a new review scope. The host
+records workspace mutations separately from the reviewer's own limits.
+
+Packet recovery checks the normalized decision and evidence against the digest
+recorded on the failed attempt and enforces its original limits. Editing the
+artifact cannot replace a verdict or invent coverage. Incomplete, ambiguous or
+older responses without that evidence require a fresh independent review.
 
 Each pass uses one provider invocation. Both modes use the same ReviewDossier
 schema, verdict rules and integrity checks. The reviewer decides whether a
