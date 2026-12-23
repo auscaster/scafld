@@ -1,0 +1,259 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "verify-repairs",
+    "session_id": "verify-repairs",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "0fc3bac1b79d63a1e30744c5a540e8b2edffe367",
+    "base_commit": "0fc3bac1b79d63a1e30744c5a540e8b2edffe367",
+    "head_commit": "769a5919467a7163b376cc7a4dcb9b90bea2acc7",
+    "scope": [
+      "docs/review.md",
+      "internal/adapters/cli/harden/prompt_policy_test.go",
+      "internal/adapters/cli/review/options.go",
+      "internal/adapters/cli/review/selection_test.go",
+      "internal/adapters/corebundle/assets/core/prompts/harden.md",
+      "internal/adapters/corebundle/assets/core/prompts/review.md",
+      "internal/adapters/git/git.go",
+      "internal/adapters/providers/invoke.go",
+      "internal/adapters/providers/provider_test.go",
+      "internal/app/handoff/handoff.go",
+      "internal/app/handoff/handoff_test.go",
+      "internal/app/harden/context.go",
+      "internal/app/harden/prompt_policy_test.go",
+      "internal/app/packetrepair/action.go",
+      "internal/app/review/context.go",
+      "internal/app/review/mode.go",
+      "internal/app/review/prompt_policy_test.go",
+      "internal/app/review/review.go",
+      "internal/app/review/review_test.go",
+      "internal/app/status/status.go",
+      "internal/app/status/status_test.go",
+      "internal/core/review/model.go",
+      "internal/core/reviewevidence/evidence.go",
+      "internal/core/reviewgate/projection.go",
+      "internal/core/session/model.go"
+    ],
+    "tree_sha": "22abcce8f65f43b6753dad2991f4bdfa574c19be",
+    "file_digests": {
+      "docs/review.md": "c8eae43ccaee05270d2000ca4ae5ae5cad021fd6879da52b11600a2982597af7",
+      "internal/adapters/cli/harden/prompt_policy_test.go": "1b17b052799f3ba982f0bed34a11c9eb98cecb938e05d78918b6401031e27214",
+      "internal/adapters/cli/review/options.go": "d6c418047dd367a1264ede10a76eeffde880c583421dd3643f87a19a0bb0803a",
+      "internal/adapters/cli/review/selection_test.go": "8080619a302136787b4a90b45e7136bba9c56820c3f1220f63e52704022b468a",
+      "internal/adapters/corebundle/assets/core/prompts/harden.md": "da861c387293ade6105c589f46177e11c0e1d18c6a242dfa7c7424ed96be8777",
+      "internal/adapters/corebundle/assets/core/prompts/review.md": "7a15e7d1572fde199fccfee46607d6688c0b69ee5d1cbbf8326464d93b5c9cd1",
+      "internal/adapters/git/git.go": "ef156c8cc910c3edc1531576a53ae54a1e9336d86068144475953402fa6c172c",
+      "internal/adapters/providers/invoke.go": "f73bdf2c3b91ebc02bebd5f09f92253aa50731643217f74ff4d831dcbe2b4c4a",
+      "internal/adapters/providers/provider_test.go": "cd39be0beba225965e2d83ba423754d1f249d641d3b406055e1ebf17a343ef72",
+      "internal/app/handoff/handoff.go": "8055935a79a9ab47b96e142f141e9b7dc2bb5f458f219baf6380664ebd69a1ac",
+      "internal/app/handoff/handoff_test.go": "30c806564b955e4663786fcfde0d48d9c1405c60d6586d787d6c1e067e0a0d9b",
+      "internal/app/harden/context.go": "49598a2af0a9352ae783ec2917197a2529639525f10e3e9621d34109f78d7b6e",
+      "internal/app/harden/prompt_policy_test.go": "67c7a5d2bfe78f09c8aabeb3e6d20b599fbc8c3b9750c10ec1c856b3d142a207",
+      "internal/app/packetrepair/action.go": "24da226418e6cd87ebbdf3486f57041aeadd854bee34c145d7fe1acee435dc67",
+      "internal/app/review/context.go": "a7c2834dac9b7acc4afb6cca7986a62ab30e26fa9681f14a0b37276438c817f1",
+      "internal/app/review/mode.go": "d341b9206e5e5bff173e0124e95c6875f073c5a9c06ae3c81f68707a9839addf",
+      "internal/app/review/prompt_policy_test.go": "fc881ec8a96e905c226fe123ccfa2ec26f1a3e5229f573a6d3e0355b2af17520",
+      "internal/app/review/review.go": "baf81cc9d6bd54f9d49dd7f33fa46f926502f4cb207406a4b04a6fa2b0a35a43",
+      "internal/app/review/review_test.go": "bd5f2a4fdaa7c5a7c1d5245f718e676fbb8a56d5b5535d28802566b6e8a11aec",
+      "internal/app/status/status.go": "0307ab419395572860da10255fdb1986d279f94c53895a9b94bb43abdcf23d2f",
+      "internal/app/status/status_test.go": "895e8fb4186163f54bb7b5581e692b507eeabf23120d827557c08e6f7439e333",
+      "internal/core/review/model.go": "d5bc198ae4d94e251f1f9c5431e5c11049f7216eb4984593e1af49977bc6219d",
+      "internal/core/reviewevidence/evidence.go": "fe60a7d7633a8fbdd41b37f7f30f44d6cc4a5aba33b1e78b94e85df59309e5a7",
+      "internal/core/reviewgate/projection.go": "ce40d36a6d2c06dcd5441014b21ece5eab5a067db752f9c101d110fd144dd975",
+      "internal/core/session/model.go": "46aa091c6475f1aa0f1429d70ea62fdd96d51f842d59024fe2bf24ffb6be4ed7"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "docs/review.md",
+        "sha256": "c8eae43ccaee05270d2000ca4ae5ae5cad021fd6879da52b11600a2982597af7"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/harden/prompt_policy_test.go",
+        "sha256": "1b17b052799f3ba982f0bed34a11c9eb98cecb938e05d78918b6401031e27214"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/review/options.go",
+        "sha256": "d6c418047dd367a1264ede10a76eeffde880c583421dd3643f87a19a0bb0803a"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/review/selection_test.go",
+        "sha256": "8080619a302136787b4a90b45e7136bba9c56820c3f1220f63e52704022b468a"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/corebundle/assets/core/prompts/harden.md",
+        "sha256": "da861c387293ade6105c589f46177e11c0e1d18c6a242dfa7c7424ed96be8777"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/corebundle/assets/core/prompts/review.md",
+        "sha256": "7a15e7d1572fde199fccfee46607d6688c0b69ee5d1cbbf8326464d93b5c9cd1"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/git/git.go",
+        "sha256": "ef156c8cc910c3edc1531576a53ae54a1e9336d86068144475953402fa6c172c"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/providers/invoke.go",
+        "sha256": "f73bdf2c3b91ebc02bebd5f09f92253aa50731643217f74ff4d831dcbe2b4c4a"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/providers/provider_test.go",
+        "sha256": "cd39be0beba225965e2d83ba423754d1f249d641d3b406055e1ebf17a343ef72"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/handoff/handoff.go",
+        "sha256": "8055935a79a9ab47b96e142f141e9b7dc2bb5f458f219baf6380664ebd69a1ac"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/handoff/handoff_test.go",
+        "sha256": "30c806564b955e4663786fcfde0d48d9c1405c60d6586d787d6c1e067e0a0d9b"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/context.go",
+        "sha256": "49598a2af0a9352ae783ec2917197a2529639525f10e3e9621d34109f78d7b6e"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/prompt_policy_test.go",
+        "sha256": "67c7a5d2bfe78f09c8aabeb3e6d20b599fbc8c3b9750c10ec1c856b3d142a207"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/packetrepair/action.go",
+        "sha256": "24da226418e6cd87ebbdf3486f57041aeadd854bee34c145d7fe1acee435dc67"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/context.go",
+        "sha256": "a7c2834dac9b7acc4afb6cca7986a62ab30e26fa9681f14a0b37276438c817f1"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/mode.go",
+        "sha256": "d341b9206e5e5bff173e0124e95c6875f073c5a9c06ae3c81f68707a9839addf"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/prompt_policy_test.go",
+        "sha256": "fc881ec8a96e905c226fe123ccfa2ec26f1a3e5229f573a6d3e0355b2af17520"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/review.go",
+        "sha256": "baf81cc9d6bd54f9d49dd7f33fa46f926502f4cb207406a4b04a6fa2b0a35a43"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/review_test.go",
+        "sha256": "bd5f2a4fdaa7c5a7c1d5245f718e676fbb8a56d5b5535d28802566b6e8a11aec"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/status/status.go",
+        "sha256": "0307ab419395572860da10255fdb1986d279f94c53895a9b94bb43abdcf23d2f"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/status/status_test.go",
+        "sha256": "895e8fb4186163f54bb7b5581e692b507eeabf23120d827557c08e6f7439e333"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/review/model.go",
+        "sha256": "d5bc198ae4d94e251f1f9c5431e5c11049f7216eb4984593e1af49977bc6219d"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/reviewevidence/evidence.go",
+        "sha256": "fe60a7d7633a8fbdd41b37f7f30f44d6cc4a5aba33b1e78b94e85df59309e5a7"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/reviewgate/projection.go",
+        "sha256": "ce40d36a6d2c06dcd5441014b21ece5eab5a067db752f9c101d110fd144dd975"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/session/model.go",
+        "sha256": "46aa091c6475f1aa0f1429d70ea62fdd96d51f842d59024fe2bf24ffb6be4ed7"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "verify-repairs"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "6f6d21c19db8c7d4cffd01e418ff913af864c5a301a6354da14ed5a9abe5a7e6",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/app/review ./internal/app/harden ./internal/app/status ./internal/app/handoff ./internal/app/packetrepair ./internal/adapters/cli/review ./internal/core/review ./internal/core/reviewgate ./internal/core/session ./internal/adapters/corebundle",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "12ca4581c9a60dc861a935c3592827680f13ebaf20a9b18cd3419b5d05c59082"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "docs/review.md",
+        "internal/adapters/cli/harden/prompt_policy_test.go",
+        "internal/adapters/cli/review/options.go",
+        "internal/adapters/cli/review/selection_test.go",
+        "internal/adapters/corebundle/assets/core/prompts/harden.md",
+        "internal/adapters/corebundle/assets/core/prompts/review.md",
+        "internal/adapters/git/git.go",
+        "internal/adapters/providers/invoke.go",
+        "internal/adapters/providers/provider_test.go",
+        "internal/app/handoff/handoff.go",
+        "internal/app/handoff/handoff_test.go",
+        "internal/app/harden/context.go",
+        "internal/app/harden/prompt_policy_test.go",
+        "internal/app/packetrepair/action.go",
+        "internal/app/review/context.go",
+        "internal/app/review/mode.go",
+        "internal/app/review/prompt_policy_test.go",
+        "internal/app/review/review.go",
+        "internal/app/review/review_test.go",
+        "internal/app/status/status.go",
+        "internal/app/status/status_test.go",
+        "internal/core/review/model.go",
+        "internal/core/reviewevidence/evidence.go",
+        "internal/core/reviewgate/projection.go",
+        "internal/core/session/model.go"
+      ]
+    },
+    "ledger_head": "d91eba314559de96c984242a2a5f92eb6f1d1d4a7b643aadabd0baa96b92ef60",
+    "minted_at": "2026-12-23T06:04:04Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "MPSLGtpZ9gdIvt6kwPE2XYLRGYI9awGOpFgod5IpVh9PmaVpY8MftoMgvnVchms/UEZmnKsXUr9EQkwd28sACA=="
+  }
+}
