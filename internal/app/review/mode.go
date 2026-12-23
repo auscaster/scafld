@@ -1,14 +1,15 @@
 package review
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/review"
+	"github.com/nilstate/scafld/v2/internal/core/reviewgate"
+	"github.com/nilstate/scafld/v2/internal/core/session"
 )
 
-func reviewMode(ctx context.Context, sessions SessionStore, taskID string, input Input) review.Mode {
+func reviewMode(input Input, hasBlockers bool) review.Mode {
 	if input.ForceMode {
 		if input.Mode == review.ModeVerify {
 			return review.ModeVerify
@@ -17,7 +18,7 @@ func reviewMode(ctx context.Context, sessions SessionStore, taskID string, input
 	}
 	switch strings.TrimSpace(input.RerunPolicy) {
 	case "", "verify_open_blockers":
-		if latestReviewHasOpenBlockers(ctx, sessions, taskID) {
+		if hasBlockers {
 			return review.ModeVerify
 		}
 	case "discover":
@@ -31,44 +32,26 @@ func reviewMode(ctx context.Context, sessions SessionStore, taskID string, input
 	return review.ModeDiscover
 }
 
-func latestReviewHasOpenBlockers(ctx context.Context, sessions SessionStore, taskID string) bool {
-	dossier, ok := latestReviewDossier(ctx, sessions, taskID)
-	return ok && review.OpenBlockerCount(dossier.Findings) > 0
-}
-
-func latestReviewDossier(ctx context.Context, sessions SessionStore, taskID string) (review.Dossier, bool) {
-	if sessions == nil {
-		return review.Dossier{}, false
-	}
-	ledger, err := sessions.Load(ctx, taskID)
-	if err != nil {
-		return review.Dossier{}, false
-	}
-	for i := len(ledger.Entries) - 1; i >= 0; i-- {
-		entry := ledger.Entries[i]
-		if entry.Type != "review" {
-			continue
+// Resolve the request from one preflight snapshot. Missing evidence of a
+// failed review must not turn a repair into a fresh discovery pass.
+func reviewTargets(ledger session.Session, input Input) (review.Mode, []review.Finding, error) {
+	var findings []review.Finding
+	if entry, found := reviewgate.LatestReview(ledger); found {
+		dossier, ok := reviewgate.ReviewDossier(entry)
+		if entry.Status == review.VerdictFail && (!ok || dossier.Verdict != review.VerdictFail || review.OpenBlockerCount(dossier.Findings) == 0) {
+			return "", nil, fmt.Errorf("previous failed review has no readable blocker evidence")
 		}
-		return review.DecodeDossier(entry.Output)
+		for _, f := range dossier.Findings {
+			if review.BlocksCompletion(f) {
+				findings = append(findings, f)
+			}
+		}
 	}
-	return review.Dossier{}, false
-}
-
-func knownFindingsForMode(ctx context.Context, sessions SessionStore, taskID string, mode review.Mode) []review.Finding {
+	mode := reviewMode(input, len(findings) > 0)
 	if mode != review.ModeVerify {
-		return nil
+		findings = nil
 	}
-	dossier, ok := latestReviewDossier(ctx, sessions, taskID)
-	if !ok {
-		return nil
-	}
-	findings := make([]review.Finding, 0, len(dossier.Findings))
-	for _, finding := range dossier.Findings {
-		if review.BlocksCompletion(finding) {
-			findings = append(findings, finding)
-		}
-	}
-	return findings
+	return mode, findings, nil
 }
 
 func reviewBudget(input Input, findings int, attacks int) review.Budget {
@@ -82,13 +65,13 @@ func reviewBudget(input Input, findings int, attacks int) review.Budget {
 }
 
 func applyRequestedBudget(dossier review.Dossier, requested review.Budget) review.Dossier {
-	if dossier.Budget.MaxFindings == 0 {
+	if requested.MaxFindings > 0 {
 		dossier.Budget.MaxFindings = requested.MaxFindings
 	}
-	if dossier.Budget.MinAttackAngles == 0 {
+	if requested.MinAttackAngles > 0 {
 		dossier.Budget.MinAttackAngles = requested.MinAttackAngles
 	}
-	if strings.TrimSpace(dossier.Budget.Depth) == "" {
+	if requested.Depth != "" {
 		dossier.Budget.Depth = requested.Depth
 	}
 	dossier.Budget.ActualFindings = len(dossier.Findings)

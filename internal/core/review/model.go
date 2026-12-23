@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/reviewcontext"
@@ -119,6 +120,35 @@ type Finding struct {
 	ReviewPass       string        `json:"review_pass,omitempty"`
 	Status           FindingStatus `json:"status,omitempty"`
 	Summary          string        `json:"summary,omitempty"`
+}
+
+// EvidenceText uses Go string escapes without the surrounding quotes.
+// Escape backslashes even on one line so a literal \n stays distinguishable.
+func EvidenceText(text string) string {
+	quoted := strconv.Quote(text)
+	return quoted[1 : len(quoted)-1]
+}
+
+// WriteDetails renders the same accepted evidence for the repair author and verifier.
+func (f Finding) WriteDetails(b *strings.Builder) {
+	if f.Location != nil && f.Location.Path != "" {
+		path := EvidenceText(f.Location.Path)
+		if f.Location.Line > 0 {
+			path += fmt.Sprintf(":%d", f.Location.Line)
+		}
+		fmt.Fprintf(b, "  - Location: `%s`\n", path)
+	}
+	for _, field := range []struct{ label, value string }{
+		{"Category", f.Category}, {"Confidence", string(f.Confidence)},
+		{"Status", string(f.Status)}, {"Review pass", f.ReviewPass},
+		{"Recorded blocking flag", strconv.FormatBool(f.BlocksCompletion)},
+		{"Evidence", f.Evidence}, {"Impact", f.Impact}, {"Reproducer", f.Reproducer},
+		{"Suggested fix", f.SuggestedFix}, {"Validation", f.Validation}, {"Related spec", f.RelatedSpec},
+	} {
+		if field.value != "" {
+			fmt.Fprintf(b, "  - %s: %s\n", field.label, EvidenceText(field.value))
+		}
+	}
 }
 
 // AttackLogEntry records one bounded attack angle the reviewer attempted.
@@ -359,6 +389,69 @@ func decodeDossierStrict(data []byte, raw string) (Dossier, error) {
 	}
 	dossier.Raw = raw
 	return NormalizeDossier(dossier), nil
+}
+
+// ParseRecoveryDossier requires one unambiguous JSON response with explicit
+// provider decisions. The ordinary reader also understands historical records
+// with omitted fields and can infer defaults that cannot prove a decision.
+func ParseRecoveryDossier(text string) (Dossier, error) {
+	invalid := fmt.Errorf("%w: repair requires one complete, explicit provider response", ErrInvalidDossier)
+	var wire struct {
+		Verdict  *string `json:"verdict"`
+		Findings []struct {
+			Blocks *bool `json:"blocks_completion"`
+		} `json:"findings"`
+		AttackLog []json.RawMessage `json:"attack_log"`
+	}
+	if json.Unmarshal([]byte(text), &wire) != nil || wire.Verdict == nil || (*wire.Verdict != VerdictPass && *wire.Verdict != VerdictFail) || wire.Findings == nil || len(wire.AttackLog) == 0 {
+		return Dossier{}, invalid
+	}
+	for _, f := range wire.Findings {
+		if f.Blocks == nil {
+			return Dossier{}, invalid
+		}
+	}
+	if !uniqueFields(json.NewDecoder(strings.NewReader(text))) {
+		return Dossier{}, invalid
+	}
+
+	dossier, err := decodeDossierStrict([]byte(text), text)
+	if err != nil {
+		return Dossier{}, err
+	}
+	if err := ValidateDossier(dossier); err != nil {
+		return Dossier{}, err
+	}
+	return dossier, nil
+}
+
+// encoding/json normally accepts repeated keys, keeping the last value.
+// Reject ambiguous objects, including keys that differ only in case.
+func uniqueFields(dec *json.Decoder) bool {
+	tok, err := dec.Token()
+	if err != nil {
+		return false
+	}
+	delimiter, ok := tok.(json.Delim)
+	if !ok {
+		return true
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if delimiter == '{' {
+			key, err := dec.Token()
+			name, ok := key.(string)
+			if err != nil || !ok || strings.IndexFunc(name, func(r rune) bool { return r > 127 }) >= 0 || strings.ToLower(name) != name || seen[name] {
+				return false
+			}
+			seen[name] = true
+		}
+		if !uniqueFields(dec) {
+			return false
+		}
+	}
+	_, err = dec.Token()
+	return err == nil
 }
 
 // NormalizeDossier fills derived defaults without hiding invalid provider shape.

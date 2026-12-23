@@ -9,6 +9,16 @@ import (
 	"github.com/nilstate/scafld/v2/internal/core/reviewgate"
 )
 
+// ReviewAttemptAction is shared by status and handoff. A response can
+// only be checked against the limits of its own provider attempt.
+func ReviewAttemptAction(taskID string, state reviewgate.State) (gate.RepairAction, bool) {
+	path := strings.TrimSpace(state.LatestAttempt.DiagnosticPath)
+	if state.Kind != reviewgate.KindAttemptFailed || state.LatestAttempt.Entry.ReviewBudget == nil || state.LatestAttempt.Entry.CanonicalResponseSHA256 == "" || !LooksLikeArtifactPath("review", path) {
+		return gate.RepairAction{}, false
+	}
+	return ReviewAction(taskID, path), true
+}
+
 func ReviewAction(taskID string, artifactPath string) gate.RepairAction {
 	return action("ReviewDossier", artifactPath, reviewgate.RepairPacketCommand(taskID, artifactPath), "review")
 }

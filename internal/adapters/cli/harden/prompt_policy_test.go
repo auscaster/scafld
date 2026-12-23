@@ -34,7 +34,7 @@ harden:
 		"consumer-by-consumer compliance matrix",
 		"bespoke test for every surface",
 		"Per-surface implementation correctness belongs to build evidence and review",
-		"finding as many real spec issues",
+		"Block only on a concrete failure",
 		"budget for real findings, not filler",
 		"right-to-exist",
 		"shared core/app contract",

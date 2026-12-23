@@ -166,7 +166,7 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 			if state.Authority.HasDossier {
 				state.Dossier = state.Authority.Dossier
 				state.HasDossier = true
-			} else if dossier, ok := corereview.DecodeDossier(firstNonBlank(state.Authority.ReviewEntry.ReviewPacket, state.Authority.ReviewEntry.Output)); ok {
+			} else if dossier, ok := ReviewDossier(state.Authority.ReviewEntry); ok {
 				state.Dossier = dossier
 				state.HasDossier = true
 			}
@@ -215,6 +215,11 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 			state.Next = statusCommand(taskID)
 			return state
 		case AttemptStatusFailed:
+			if isGuardFailure(state.LatestAttempt.Entry) {
+				state.LatestReview, state.HasReview = state.LatestAttempt.Entry, true
+				state.Dossier, state.HasDossier = ReviewDossier(state.LatestReview)
+				return blockedUntilBuild(state)
+			}
 			state.Kind = KindAttemptFailed
 			state.Reason = firstNonBlank(state.LatestAttempt.Reason, "latest review attempt failed")
 			state.Actual = state.Reason
@@ -237,13 +242,16 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 		state.HasReview = true
 		state.Dossier = repair.Dossier
 		state.HasDossier = repair.HasDossier
-		if repair.ReviewEntry.Status == corereview.VerdictFail {
+		if repair.ReviewEntry.Status == corereview.VerdictFail || isGuardFailure(repair.ReviewEntry) {
 			state.PriorFailedReview = repair.ReviewEntry
 			state.HasPriorFailedReview = true
 			state.PriorFailedDossier = repair.Dossier
 			state.HasPriorFailedDossier = repair.HasDossier
 			state.BlockerFingerprints = reviewFindingFingerprints(repair.Dossier.Findings)
-			if !reviewRepairEvidenceChanged(model, repair.ReviewEntry, opts) {
+			if !reviewRepairReady(model, repair.ReviewEntry, opts) {
+				if isGuardFailure(repair.ReviewEntry) {
+					return blockedUntilBuild(state)
+				}
 				state.Kind = KindReviewNeedsOperatorDecision
 				state.Reason = "review rerun needs material repair or operator decision"
 				state.Actual = "latest build evidence is newer, but task material and spec match the failed review"
@@ -268,15 +276,7 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 		return state
 	}
 	if state.HasReview && state.LatestReview.Status == corereview.VerdictFail {
-		state.Kind = KindReviewFailed
-		state.Reason = "review verdict fail"
-		state.Actual = "review verdict fail"
-		state.Evidence = []string{EntryReference(state.LatestReview)}
-		state.Blockers = reviewFindingSummaries(state.Dossier.Findings)
-		state.CanStartReview = false
-		state.ReviewBlockedUntilBuild = true
-		state.Next = handoffCommand(taskID)
-		return state
+		return blockedUntilBuild(state)
 	}
 	if state.Authority.Valid {
 		if kind, reason, actual, stale := staleReviewAuthority(model, state.Authority, opts); stale {
@@ -326,10 +326,39 @@ type reviewRepairWindow struct {
 // means no current failed-review repair window needs material comparison.
 func ReviewRerunMaterialScope(ledger session.Session) []string {
 	repair, ok := latestReviewRepairWindow(ledger)
-	if !ok || repair.ReviewEntry.Status != corereview.VerdictFail {
+	if !ok || (repair.ReviewEntry.Status != corereview.VerdictFail && !isGuardFailure(repair.ReviewEntry)) {
 		return nil
 	}
 	return nonEmptySlice(repair.ReviewEntry.ReviewedScope)
+}
+
+// NeedsWorkspaceRestore reports whether restoration requires the full
+// workspace seal because the interrupted review had no scoped seal.
+func NeedsWorkspaceRestore(ledger session.Session) bool {
+	repair, ok := latestReviewRepairWindow(ledger)
+	return ok && isGuardFailure(repair.ReviewEntry) && repair.ReviewEntry.ReviewedMaterialDigest == ""
+}
+
+// A failed attempt can carry a host guard finding. It blocks retries
+// like any other review failure but supplies no provider coverage.
+func isGuardFailure(entry session.Entry) bool {
+	return entry.Type == EntryReviewAttempt && entry.Status == AttemptStatusFailed && entry.ReviewPacket != ""
+}
+
+func blockedUntilBuild(state State) State {
+	state.Kind = KindReviewFailed
+	state.Reason = "review verdict fail"
+	state.Actual = "review verdict fail"
+	if isGuardFailure(state.LatestReview) {
+		state.Reason = "restore the pre-review files and rebuild before retrying"
+		state.Actual = "restoration and a new build have not been verified"
+	}
+	state.Evidence = []string{EntryReference(state.LatestReview)}
+	state.Blockers = reviewFindingSummaries(state.Dossier.Findings)
+	state.CanStartReview = false
+	state.ReviewBlockedUntilBuild = true
+	state.Next = handoffCommand(state.TaskID)
+	return state
 }
 
 func latestReviewRepairWindow(ledger session.Session) (reviewRepairWindow, bool) {
@@ -352,20 +381,28 @@ foundRepair:
 	if repairIdx < 0 {
 		return reviewRepairWindow{}, false
 	}
-	for i := repairIdx - 1; i >= 0; i-- {
-		entry := ledger.Entries[i]
-		switch entry.Type {
-		case "review":
-			dossier, ok := corereview.DecodeDossier(firstNonBlank(entry.ReviewPacket, entry.Output))
-			return reviewRepairWindow{RepairEntry: repairEntry, ReviewEntry: entry, Dossier: dossier, HasDossier: ok}, true
-		case "approval", session.EntryWorkspaceBaseline, "fail", "cancel", "complete":
-			return reviewRepairWindow{}, false
-		}
+	ledger.Entries = ledger.Entries[:repairIdx]
+	entry, found := latestReview(ledger, true)
+	if !found {
+		return reviewRepairWindow{}, false
 	}
-	return reviewRepairWindow{}, false
+	dossier, ok := ReviewDossier(entry)
+	return reviewRepairWindow{RepairEntry: repairEntry, ReviewEntry: entry, Dossier: dossier, HasDossier: ok}, true
 }
 
-func reviewRepairEvidenceChanged(model spec.Model, failed session.Entry, opts Options) bool {
+func reviewRepairReady(model spec.Model, failed session.Entry, opts Options) bool {
+	if isGuardFailure(failed) {
+		if failed.ReviewedSpec == "" || spec.ContractDigest(model) != failed.ReviewedSpec {
+			return false
+		}
+		// Restore every scoped byte. Unrelated edits do not belong to this
+		// decision. A missing current seal cannot prove restoration.
+		if failed.ReviewedMaterialDigest != "" {
+			return len(failed.ReviewedScope) > 0 && opts.HasMaterialSeal && opts.MaterialSeal.Digest == failed.ReviewedMaterialDigest && opts.MaterialSeal.ModeDigest == failed.EvidenceDigest
+		}
+		before := WorkspaceSeal{Head: failed.ReviewedHead, Dirty: failed.ReviewedDirty, Diff: failed.ReviewedDiff}
+		return opts.HasWorkspaceSeal && before.Head != "" && before.Diff != "" && opts.WorkspaceSeal == before
+	}
 	recordedSpec := strings.TrimSpace(failed.ReviewedSpec)
 	if recordedSpec == "" {
 		return true
@@ -499,7 +536,11 @@ func AcceptedAttemptEntry(attempt Attempt, reason string) session.Entry {
 
 // FailedAttemptEntry closes a provider attempt that did not produce an accepted dossier.
 func FailedAttemptEntry(attempt Attempt, reason string, diagnosticPath string) session.Entry {
-	return closeAttemptEntry(attempt, AttemptStatusFailed, reason, diagnosticPath)
+	entry := closeAttemptEntry(attempt, AttemptStatusFailed, reason, diagnosticPath)
+	entry.CanonicalResponseSHA256 = attempt.Entry.CanonicalResponseSHA256
+	entry.ReviewPacket = attempt.Entry.ReviewPacket
+	entry.EvidenceDigest = attempt.Entry.EvidenceDigest
+	return entry
 }
 
 // AbandonedAttemptEntry closes a stale running attempt before a new attempt starts.
@@ -520,6 +561,7 @@ func closeAttemptEntry(attempt Attempt, status string, reason string, diagnostic
 		LeaseExpiresAt:         formatTime(attempt.LeaseExpiresAt),
 		ReviewMode:             string(attempt.Mode),
 		ReviewPassCount:        attempt.PassCount,
+		ReviewBudget:           attempt.Entry.ReviewBudget,
 		ReviewedHead:           attempt.ReviewedHead,
 		ReviewedDirty:          attempt.ReviewedDirty,
 		ReviewedDiff:           attempt.ReviewedDiff,
@@ -590,12 +632,17 @@ func staleReviewAuthority(model spec.Model, authority Authority, opts Options) (
 	return "", "", "", false
 }
 
+// ReviewDossier reads the recorded packet, falling back to output for older entries.
+func ReviewDossier(entry session.Entry) (corereview.Dossier, bool) {
+	return corereview.DecodeDossier(firstNonBlank(entry.ReviewPacket, entry.Output))
+}
+
 func latestVisibleReview(ledger session.Session) (session.Entry, corereview.Dossier, bool, bool) {
 	for i := len(ledger.Entries) - 1; i >= 0; i-- {
 		entry := ledger.Entries[i]
 		switch entry.Type {
 		case "review":
-			dossier, ok := corereview.DecodeDossier(firstNonBlank(entry.ReviewPacket, entry.Output))
+			dossier, ok := ReviewDossier(entry)
 			return entry, dossier, true, ok
 		case EntryReviewAttempt:
 			continue
@@ -617,17 +664,26 @@ func latestGateEvent(ledger session.Session) (session.Entry, bool) {
 	return session.Entry{}, false
 }
 
-func priorReviewExists(ledger session.Session) bool {
+// LatestReview spans repair builds within the current approval only.
+func LatestReview(ledger session.Session) (session.Entry, bool) {
+	return latestReview(ledger, false)
+}
+
+func latestReview(ledger session.Session, includeGuard bool) (session.Entry, bool) {
 	for i := len(ledger.Entries) - 1; i >= 0; i-- {
 		entry := ledger.Entries[i]
 		switch entry.Type {
 		case "review":
-			return true
+			return entry, true
+		case EntryReviewAttempt:
+			if includeGuard && isGuardFailure(entry) {
+				return entry, true
+			}
 		case "approval", session.EntryWorkspaceBaseline, "fail", "cancel", "complete":
-			return false
+			return session.Entry{}, false
 		}
 	}
-	return false
+	return session.Entry{}, false
 }
 
 func attemptLeaseExpiresAt(entry session.Entry, opts Options) (time.Time, bool) {

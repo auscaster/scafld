@@ -13,9 +13,11 @@ Interrogate the draft spec until it is executable without invention. Hardening i
 not a formatting pass, and a clean-looking round is not valid until every row has
 a grounded, filesystem-verifiable anchor.
 
-Optimize for finding as many real spec issues as the round budget allows. Spend
-the budget on grounded blockers and useful advisories; do not pad the round with
-speculative or weak observations just to increase the count.
+Block only on a concrete failure in the proposed design, ownership, safety,
+execution or validation. Explain what would fail and the smallest change that
+would prevent it. Group symptoms that share a cause. On a revised draft,
+recheck the prior blockers and any new failure caused by the repair.
+Additional prose, extra examples and redundant coverage do not require a round.
 
 First answer the shape gate:
 
@@ -143,5 +145,4 @@ If the task has no API, MCP, CLI, provider, docs, or other adapter surface,
 leave `Adapter boundaries` empty. Do not write `none` or invent a boundary.
 
 Do not pad the round. `max_issues_per_round` from `.scafld/config.yaml` is a
-budget for real findings: use as much of it as grounded issues justify, and use
-none of it for filler.
+ceiling. Stop once the shape and executable path are settled.

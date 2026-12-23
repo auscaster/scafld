@@ -218,12 +218,13 @@ func RunWithOptions(ctx context.Context, specs SpecStore, sessions SessionStore,
 		AllowedFollowUp: model.CurrentState.AllowedFollowUp,
 		SpecSource:      statusSpecSource(source, opts),
 	}
-	reviewGateValid := false
+	reviewGateValid, blockedUntilBuild := false, false
 	if sessionOK {
 		out.SessionOK = true
 		workspace := firstWorkspace(workspaces)
 		state := reviewgate.Project(ledger, model, reviewProjectionOptions(ctx, ledger, workspace))
 		out.Review = reviewInfoFromGate(state)
+		blockedUntilBuild = state.ReviewBlockedUntilBuild
 		out.Review.Progress = latestReviewProgress(ledger)
 		out.TaskMaterial = taskMaterialInfo(ctx, model, ledger, workspace, state.Authority)
 		if model.Status == spec.StatusCompleted {
@@ -242,7 +243,7 @@ func RunWithOptions(ctx context.Context, specs SpecStore, sessions SessionStore,
 		out.AllowedFollowUp = out.Next
 		out.Review.Reason = "session ledger unavailable; review authority cannot be verified"
 	}
-	out.NextAction = nextAction(model, hardenState, out.Repair, out.Review, out.Next, reviewGateValid)
+	out.NextAction = nextAction(model, hardenState, out.Repair, out.Review, out.Next, reviewGateValid, blockedUntilBuild)
 	return out, nil
 }
 
@@ -421,7 +422,7 @@ func applyHardenGateState(out *Output, model spec.Model, state hardengate.State)
 	}
 }
 
-func nextAction(model spec.Model, hardenState hardengate.State, repair *gate.Failure, review ReviewInfo, command string, reviewGateValid bool) NextAction {
+func nextAction(model spec.Model, hardenState hardengate.State, repair *gate.Failure, review ReviewInfo, command string, reviewGateValid, blockedUntilBuild bool) NextAction {
 	taskCommand := func(name string) string {
 		if model.TaskID == "" {
 			return "scafld " + name
@@ -469,7 +470,7 @@ func nextAction(model spec.Model, hardenState hardengate.State, repair *gate.Fai
 			if repair.Next == taskCommand("review") {
 				return NextAction{Role: "reviewer", Action: "run_review", Command: repair.Next, Reason: fallback(repair.Reason, "latest review gate is stale")}
 			}
-			if review.Verdict == corereview.VerdictFail {
+			if blockedUntilBuild {
 				return NextAction{Role: "executor", Action: "repair_review_findings", Command: command, Reason: "review found completion blockers", AfterCommand: taskCommand("build"), ThenCommand: taskCommand("review")}
 			}
 			if repair.RepairAction != nil {
@@ -559,6 +560,7 @@ func reviewInfoFromGate(state reviewgate.State) ReviewInfo {
 	info.Summary = entry.Reason
 	if state.HasDossier {
 		dossier := state.Dossier
+		info.Verdict = dossier.Verdict
 		info.Mode = dossier.Mode
 		info.Summary = dossier.Summary
 		info.Findings = dossier.Findings
@@ -597,17 +599,6 @@ func hardenGateName(state hardengate.State) string {
 	default:
 		return "approve"
 	}
-}
-
-func reviewRepairAction(taskID string, state reviewgate.State) (gate.RepairAction, bool) {
-	path := strings.TrimSpace(state.LatestAttempt.DiagnosticPath)
-	if path == "" && len(state.Evidence) > 0 {
-		path = strings.TrimSpace(state.Evidence[0])
-	}
-	if !packetrepair.LooksLikeArtifactPath("review", path) {
-		return gate.RepairAction{}, false
-	}
-	return packetrepair.ReviewAction(taskID, path), true
 }
 
 func hardenRepairAction(model spec.Model, state hardengate.State) (gate.RepairAction, bool) {
@@ -649,7 +640,7 @@ func repairContract(model spec.Model, ledger session.Session, state reviewgate.S
 				Blockers: []string{fallback(state.Reason, "latest review attempt failed")},
 				Next:     "scafld handoff " + model.TaskID,
 			}
-			if action, ok := reviewRepairAction(model.TaskID, state); ok {
+			if action, ok := packetrepair.ReviewAttemptAction(model.TaskID, state); ok {
 				failure.Blockers = append(failure.Blockers, packetrepair.Blockers(action)...)
 				failure.RepairAction = &action
 			} else {
@@ -673,10 +664,10 @@ func repairContract(model spec.Model, ledger session.Session, state reviewgate.S
 			return &gate.Failure{
 				Gate:     "review",
 				Status:   string(model.Status),
-				Reason:   "review verdict fail",
+				Reason:   state.Reason,
 				Evidence: nonEmptyStrings(state.Evidence, latestReviewEvidence(ledger)),
 				Expected: "review verdict pass",
-				Actual:   "review verdict fail",
+				Actual:   state.Actual,
 				Blockers: reviewFindingSummaries(review.Findings),
 				Next:     "scafld handoff " + model.TaskID,
 			}

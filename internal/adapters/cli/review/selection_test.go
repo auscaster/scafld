@@ -319,3 +319,14 @@ review:
 		}
 	}
 }
+
+func TestBuildInputPreservesExplicitAttackMinimum(t *testing.T) {
+	t.Parallel()
+	selected := Selection{}
+	selected.Dossier.MinAttackAngles = 6
+	fromConfig := BuildInput(InputOptions{}, selected)
+	explicit := BuildInput(InputOptions{MinAttackAngles: "6"}, selected)
+	if !fromConfig.UseConfiguredMinimum || explicit.UseConfiguredMinimum || fromConfig.MinAttackAngles != 6 || explicit.MinAttackAngles != 6 {
+		t.Fatal("failed to distinguish configured and explicit attack floors")
+	}
+}

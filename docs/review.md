@@ -196,19 +196,41 @@ packet, not a per-file allowance. Omission is never silent: the reviewer can see
 what did not fit and which source paths to open if a specific attack requires
 that material.
 
-Review modes change the attack shape, not the completion standard:
+## What warrants another round
 
-- `discover`: broad search for new completion blockers across the approved
-  task scope.
-- `verify`: check known findings, repair regressions, and release blockers
-  introduced by the fix.
+Discovery covers the approved scope. Report failures with a shared cause together.
+The finding budget sets a maximum. An optional example, a longer spec or a test
+for every caller does not justify another round.
 
-Both modes use the same ReviewDossier schema and the same pass/fail review gate.
+Verification checks each open blocker against its original reproducer, then
+checks the paths affected by the repair. Keep the original ID for a failure
+that persists. For a new blocker give the failing input, the violated contract,
+the consequence and the change that caused it. A demonstrated safety, security,
+privacy or integrity failure always warrants attention, including one first
+noticed during verification. Record unrelated minor defects as advisory.
 
-Configured `review.automated_passes` and `review.adversarial_passes` are not
-just prompt labels. scafld renders them into one provider brief and makes one
-provider invocation. The reviewer attacks every configured focus area within
-the requested finding and attack-angle budget, then records one ReviewDossier.
+The request and original blocker evidence must fit the required context budget
+before the reviewer runs. The configured attack minimum on verification is the
+smaller of the configured value and the number of open blockers. Each original
+failure remains in scope. For example, after fixing one blocker, the default
+minimum falls from six checks to one. An explicit `--min-attack-angles` wins.
+Discovery and requests without known blockers retain the normal minimum.
+When there is no repair to verify, check the approved scope for material failures.
+A new approval or workspace baseline starts a new review scope. The host
+records workspace mutations separately from the reviewer's own limits.
+If a reviewer changes the workspace and returns an incomplete response,
+restore the reviewed files and rebuild. Unrelated edits outside the sealed
+scope can stay. Without a scoped seal, restore the original workspace.
+A forced rerun cannot clear this guard. The earlier findings remain in scope.
+
+Packet recovery checks the normalized decision and evidence against the digest
+recorded on the failed attempt and enforces its original limits. Editing the
+artifact cannot replace a verdict or invent coverage. Incomplete, ambiguous or
+older responses without that evidence require a fresh independent review.
+
+Each pass uses one provider invocation. Both modes use the same ReviewDossier
+schema, verdict rules and integrity checks. The reviewer decides whether a
+defect blocks completion. The host never converts a failed review into a pass.
 
 The prompt tells the challenger not to mutate the workspace, not to emit
 placeholder output while investigating, and to submit one final ReviewDossier.

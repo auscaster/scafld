@@ -219,11 +219,32 @@ func providerNoSubmissionSource(provider string, model string, outputFormat stri
 	}
 }
 
+// A repair may unwrap one complete decision. Never select a preferred
+// fragment from multiple results, examples, or a later correction.
 func noSubmissionRepairText(schemaName string, candidates ...string) string {
-	for _, candidate := range packetTextCandidates(candidates...) {
-		if providerPacketParses(schemaName, candidate) || providerPacketShape(schemaName, candidate) {
-			return candidate
+	if len(candidates) != 1 {
+		return ""
+	}
+	text := strings.TrimSpace(candidates[0])
+	if !json.Valid([]byte(text)) {
+		intro, body, found := strings.Cut(text, "```")
+		if !found || intro != "" {
+			return ""
 		}
+		block, tail, closed := strings.Cut(body, "```")
+		if !closed || strings.TrimSpace(tail) != "" {
+			return ""
+		}
+		text = strings.TrimSpace(block)
+		if language, content, ok := strings.Cut(text, "\n"); ok {
+			switch strings.ToLower(strings.TrimSpace(language)) {
+			case "json", "jsonc":
+				text = strings.TrimSpace(content)
+			}
+		}
+	}
+	if providerPacketParses(schemaName, text) || providerPacketShape(schemaName, text) {
+		return text
 	}
 	return ""
 }
@@ -283,54 +304,6 @@ func jsonObjectFields(text string) (map[string]json.RawMessage, bool) {
 		return nil, false
 	}
 	return fields, true
-}
-
-func packetTextCandidates(candidates ...string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, candidate := range candidates {
-		candidate = strings.TrimSpace(candidate)
-		if candidate == "" {
-			continue
-		}
-		if !seen[candidate] {
-			seen[candidate] = true
-			out = append(out, candidate)
-		}
-		for _, fenced := range fencedJSONCandidates(candidate) {
-			if !seen[fenced] {
-				seen[fenced] = true
-				out = append(out, fenced)
-			}
-		}
-	}
-	return out
-}
-
-func fencedJSONCandidates(text string) []string {
-	var out []string
-	rest := text
-	for {
-		start := strings.Index(rest, "```")
-		if start < 0 {
-			return out
-		}
-		rest = rest[start+3:]
-		end := strings.Index(rest, "```")
-		if end < 0 {
-			return out
-		}
-		block := strings.TrimSpace(rest[:end])
-		rest = rest[end+3:]
-		if first, body, ok := strings.Cut(block, "\n"); ok {
-			if language := strings.ToLower(strings.TrimSpace(first)); language == "json" || language == "jsonc" {
-				block = strings.TrimSpace(body)
-			}
-		}
-		if block != "" {
-			out = append(out, block)
-		}
-	}
 }
 
 func errorString(err error) string {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,6 +97,7 @@ type Input struct {
 	Contract                agentcontract.Contract
 	MaxFindings             int
 	MinAttackAngles         int
+	UseConfiguredMinimum    bool // An explicit operator minimum always wins.
 	ReviewDepth             string
 	RerunPolicy             string
 	ForceReview             bool
@@ -181,8 +183,15 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 	baselineScoped := scopeProjection.Baseline
 	taskChanges := scopeProjection.TaskChanges
 	scopeDrift := scopeProjection.AmbientDrift
-	mode := reviewMode(ctx, sessions, model.TaskID, input)
-	knownFindings := knownFindingsForMode(ctx, sessions, model.TaskID, mode)
+	mode, knownFindings, err := reviewTargets(ledger, input)
+	if err != nil {
+		return Output{}, fmt.Errorf("assemble review context: %w", err)
+	}
+	// Scope the configured discovery floor to the work being verified.
+	// Use this same limit in the prompt, validation and recorded budget.
+	if input.UseConfiguredMinimum && len(knownFindings) > 0 {
+		input.MinAttackAngles = min(input.MinAttackAngles, len(knownFindings))
+	}
 	if err := appendReviewStage(ctx, sessions, model.TaskID, "scope_resolution", "completed", reviewScopeStageReason(scope, taskChanges, scopeDrift, mode), clock.Now()); err != nil {
 		return Output{}, err
 	}
@@ -212,18 +221,24 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 		return Output{}, reviewGateError(model, err, "review workspace head unavailable", err.Error())
 	}
 	preReviewMaterialScope := reviewMaterialScope(scope, beforeComparison)
-	if rerunScope := reviewgate.ReviewRerunMaterialScope(ledger); len(rerunScope) > 0 {
-		preReviewMaterialScope = rerunScope
-	}
 	preReviewMaterial, hasPreReviewMaterial, preReviewMaterialErr := reviewMaterialSeal(ctx, workspace, preReviewMaterialScope)
 	if preReviewMaterialErr != nil {
 		return Output{}, reviewGateError(model, preReviewMaterialErr, "review material seal failed", preReviewMaterialErr.Error())
+	}
+	// Compare the old scope only for the rerun decision. Recovery must
+	// always be bound to the full scope of this new review.
+	opts := reviewStartProjectionOptions(nowTime, seal, preReviewMaterial, hasPreReviewMaterial)
+	if prior := reviewgate.ReviewRerunMaterialScope(ledger); len(prior) > 0 && !slices.Equal(preReviewMaterialScope, prior) {
+		opts.MaterialSeal, opts.HasMaterialSeal, err = reviewMaterialSeal(ctx, workspace, prior)
+		if err != nil {
+			return Output{}, reviewGateError(model, err, "review material seal failed", err.Error())
+		}
 	}
 	if err := appendReviewStage(ctx, sessions, model.TaskID, "hashing", "completed", reviewHashingStageReason(preReviewMaterial, hasPreReviewMaterial), clock.Now()); err != nil {
 		return Output{}, err
 	}
 	now := nowTime.Format(time.RFC3339)
-	attempt, err := startReviewAttempt(ctx, sessions, model, input, mode, baselineScoped, taskChanges, scopeDrift, seal, preReviewMaterial, hasPreReviewMaterial, nowTime)
+	attempt, err := startReviewAttempt(ctx, sessions, model, input, mode, baselineScoped, taskChanges, scopeDrift, seal, preReviewMaterial, opts)
 	if err != nil {
 		return Output{}, err
 	}
@@ -251,43 +266,60 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 		reason, diagnosticPath := diagnostics.FailureReason("review workspace snapshot failed", mutationErr, 240)
 		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, mutationErr, "review workspace snapshot failed", mutationErr.Error())
 	}
-	if mutated := coreworkspace.MutationStrings(reviewBlockingMutations(beforeFull, afterFull, scope, path)); len(mutated) > 0 {
+	// A host-side failure is mandatory and cannot supply provider coverage.
+	dossier = applyRequestedBudget(dossier, reviewBudget(input, 0, 0))
+	mutated := coreworkspace.MutationStrings(reviewBlockingMutations(beforeFull, afterFull, scope, path))
+	failure := "review provider failed"
+	if err == nil {
+		failure = "review dossier invalid"
+		if dossier.Mode != mode {
+			err = fmt.Errorf("%w: mode %q does not match requested mode %q", review.ErrInvalidDossier, dossier.Mode, mode)
+		} else {
+			err = review.ValidateDossier(dossier)
+		}
+		if err == nil {
+			failure = "review dossier budget invalid"
+			err = validateRequestedBudget(dossier)
+		}
+	}
+	if err != nil {
+		if len(mutated) > 0 {
+			// Do not replace earlier evidence with an incomplete review.
+			// The mutation also disqualifies the response from recovery.
+			failure = "workspace_mutation: " + failure
+			attempt.Entry.EvidenceDigest = preReviewMaterial.ModeDigest
+			if len(scope) == 0 {
+				// An unscoped mutation may include a previously absent file.
+				attempt.ReviewedScope, attempt.ReviewedMaterialDigest = nil, ""
+			}
+			guard := workspaceMutationFinding(mutated)
+			err = fmt.Errorf("%w (%s)", err, guard.Evidence)
+			// The failed attempt retains a host finding, never an accepted
+			// provider decision. Keep the pre-review seal for restoration.
+			attempt.Entry.ReviewPacket = review.EncodeDossier(review.Dossier{
+				Verdict: review.VerdictFail, Mode: mode, Provider: "scafld", Summary: guard.Summary,
+				Findings: []review.Finding{guard}, AttackLog: []review.AttackLogEntry{mutationCheck(mutated)},
+			})
+		}
+		reason, diagnosticPath := diagnostics.FailureReason(failure, err, 240)
+		var repairAction *gate.RepairAction
+		if len(mutated) == 0 {
+			if repairPath, ok := writeReviewPacketRepairArtifact(path, model, &attempt, err); ok {
+				diagnosticPath = repairPath
+				reason = diagnostics.CompactOneLine("review provider failed: "+err.Error()+" (repair artifact: "+repairPath+")", 240)
+				action := packetrepair.ReviewAction(model.TaskID, repairPath)
+				repairAction = &action
+			}
+		}
+		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, failure, err.Error(), repairAction)
+	}
+	if len(mutated) > 0 {
 		dossier.Findings = append(dossier.Findings, workspaceMutationFinding(mutated))
-		dossier.AttackLog = append(dossier.AttackLog, review.AttackLogEntry{Target: "workspace mutation guard", Attack: "compare pre-review and post-review workspace snapshots", Result: review.AttackResultFinding, Notes: strings.Join(mutated, ", ")})
+		dossier.AttackLog = append(dossier.AttackLog, mutationCheck(mutated))
 		dossier.Summary = appendSummary(dossier.Summary, "Workspace changed during review; review failed closed.")
 		dossier.Verdict = review.VerdictFromFindings(dossier.Findings)
-		if dossier.Mode == "" {
-			dossier.Mode = mode
-		}
-		if dossier.Provider == "" {
-			dossier.Provider = "scafld"
-		}
-		err = nil
-	}
-	dossier = applyRequestedBudget(dossier, reviewBudget(input, 0, 0))
-	if err != nil {
-		reason, diagnosticPath := diagnostics.FailureReason("review provider failed", err, 240)
-		var repairAction *gate.RepairAction
-		if repairPath, ok := writeReviewPacketRepairArtifact(path, model, attempt, err); ok {
-			diagnosticPath = repairPath
-			reason = diagnostics.CompactOneLine("review provider failed: "+err.Error()+" (repair artifact: "+repairPath+")", 240)
-			action := packetrepair.ReviewAction(model.TaskID, repairPath)
-			repairAction = &action
-		}
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review provider failed", err.Error(), repairAction)
-	}
-	if dossier.Mode != mode {
-		err := fmt.Errorf("%w: mode %q does not match requested mode %q", review.ErrInvalidDossier, dossier.Mode, mode)
-		reason, diagnosticPath := diagnostics.FailureReason("review dossier invalid", err, 240)
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier invalid", err.Error())
-	}
-	if err := review.ValidateDossier(dossier); err != nil {
-		reason, diagnosticPath := diagnostics.FailureReason("review dossier invalid", err, 240)
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier invalid", err.Error())
-	}
-	if err := validateRequestedBudget(dossier); err != nil {
-		reason, diagnosticPath := diagnostics.FailureReason("review dossier budget invalid", err, 240)
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier budget invalid", err.Error())
+		dossier.Budget.ActualFindings = len(dossier.Findings)
+		dossier.Budget.ActualAttackAngles = len(dossier.AttackLog)
 	}
 	material, hasMaterial, materialErr := reviewMaterialSeal(postReviewCtx, workspace, reviewMaterialScope(scope, beforeComparison))
 	if materialErr != nil {
@@ -305,6 +337,10 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 	return out, nil
 }
 
+func mutationCheck(mutated []string) review.AttackLogEntry {
+	return review.AttackLogEntry{Target: "workspace mutation guard", Attack: "compare pre-review and post-review workspace snapshots", Result: review.AttackResultFinding, Notes: strings.Join(mutated, ", ")}
+}
+
 func preflightReviewStart(ctx context.Context, sessions SessionStore, model spec.Model, ledger session.Session, now time.Time) (session.Session, error) {
 	state := reviewgate.Project(ledger, model, reviewgate.Options{Now: now})
 	switch state.Kind {
@@ -314,7 +350,14 @@ func preflightReviewStart(ctx context.Context, sessions SessionStore, model spec
 			return ledger, fmt.Errorf("abandon stale review attempt: %w", err)
 		}
 		return updated, nil
-	case reviewgate.KindAttemptRunning, reviewgate.KindReviewFailed:
+	case reviewgate.KindReviewFailed:
+		// A repair build exists, but preflight has no current material.
+		// The start transaction checks it before invoking the provider.
+		if state.HasPriorFailedReview {
+			return ledger, nil
+		}
+		return ledger, reviewStartError(model, state)
+	case reviewgate.KindAttemptRunning:
 		return ledger, reviewStartError(model, state)
 	default:
 		return ledger, nil
@@ -407,12 +450,16 @@ func runRepairedReviewPacket(ctx context.Context, specs SpecStore, sessions Sess
 		return Output{}, reviewRepairPacketGateError(model, errors.New("latest review attempt is not a failed provider packet"), state.Evidence, "latest review_attempt failed with a repair artifact", fallbackString(state.Actual, string(state.Kind)), []string{"run scafld handoff " + model.TaskID + " to inspect the current review gate"})
 	}
 	attempt := state.LatestAttempt
+	if attempt.Entry.ReviewBudget == nil || attempt.Entry.CanonicalResponseSHA256 == "" {
+		err := errors.New("failed attempt has no recorded review budget or original response digest")
+		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "original review budget", err.Error(), []string{"run a fresh independent review"})
+	}
 	packet, err := packetrepair.Load(packetPath, packetrepair.Identity{TaskID: model.TaskID, Gate: "review", AttemptID: attempt.AttemptID})
 	if err != nil {
 		action := packetrepair.ReviewAction(model.TaskID, packetPath)
 		return Output{}, reviewRepairPacketGateErrorWithAction(model, err, []string{packetPath}, "repair artifact for latest failed review attempt with repaired_packet set to one ReviewDossier", err.Error(), []string{"repair " + packetPath + " or use the artifact from scafld handoff " + model.TaskID}, &action)
 	}
-	dossier, err := review.ParseText(string(packet))
+	dossier, err := review.ParseRecoveryDossier(string(packet))
 	if err != nil {
 		action := packetrepair.ReviewAction(model.TaskID, packetPath)
 		return Output{}, reviewRepairPacketGateErrorWithAction(model, err, []string{packetPath}, "valid ReviewDossier repaired_packet", err.Error(), []string{"repair the ReviewDossier JSON in " + packetPath}, &action)
@@ -421,6 +468,14 @@ func runRepairedReviewPacket(ctx context.Context, specs SpecStore, sessions Sess
 		err := fmt.Errorf("%w: mode %q does not match failed attempt mode %q", review.ErrInvalidDossier, dossier.Mode, attempt.Mode)
 		action := packetrepair.ReviewAction(model.TaskID, packetPath)
 		return Output{}, reviewRepairPacketGateErrorWithAction(model, err, []string{packetPath}, "ReviewDossier mode matches failed provider attempt", err.Error(), []string{"repair the ReviewDossier mode in " + packetPath}, &action)
+	}
+	dossier = applyRequestedBudget(dossier, *attempt.Entry.ReviewBudget)
+	if err := validateRequestedBudget(dossier); err != nil {
+		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "provider packet within the original review budget", err.Error(), []string{"run a fresh independent review if the original response did not satisfy the requested limits"})
+	}
+	if review.CanonicalResponseSHA256(dossier) != attempt.Entry.CanonicalResponseSHA256 {
+		err := errors.New("repaired packet changes the original provider response")
+		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "same independent review decision and evidence", err.Error(), []string{"restore the original response or run a fresh independent review"})
 	}
 	if err := ensureRepairAttemptStillCurrent(ctx, workspace, model, attempt); err != nil {
 		return Output{}, err
@@ -520,9 +575,27 @@ func repairedAttemptSeal(ctx context.Context, workspace WorkspaceStatus, attempt
 	return seal, material, true, nil
 }
 
-func writeReviewPacketRepairArtifact(specPath string, model spec.Model, attempt reviewgate.Attempt, err error) (string, bool) {
+// Only a complete provider decision can be recovered. Bind it before
+// exposing the editable artifact. Neither field in that file is authority.
+func writeReviewPacketRepairArtifact(specPath string, model spec.Model, attempt *reviewgate.Attempt, err error) (string, bool) {
+	source, ok := packetrepair.SourceFromError(err)
+	if !ok || attempt.Entry.ReviewBudget == nil || source.ExpectedSchema != "ReviewDossier" ||
+		source.Provider == "" || source.Provider != attempt.Provider || source.Model == "" ||
+		(attempt.Model != "" && source.Model != attempt.Model) {
+		return "", false
+	}
+	original, parseErr := review.ParseRecoveryDossier(source.RejectedText)
+	if parseErr != nil || original.Mode != attempt.Mode ||
+		(original.Provider != "" && original.Provider != source.Provider) ||
+		(original.Model != "" && original.Model != source.Model) {
+		return "", false
+	}
+	original = applyRequestedBudget(original, *attempt.Entry.ReviewBudget)
+	if validateRequestedBudget(original) != nil {
+		return "", false
+	}
 	root := packetrepair.RootFromSpecPath(specPath)
-	return packetrepair.WriteArtifact(packetrepair.ArtifactInput{
+	path, written := packetrepair.WriteArtifact(packetrepair.ArtifactInput{
 		Root:          root,
 		TaskID:        model.TaskID,
 		Name:          "provider-packet-repair-review-" + attempt.AttemptID,
@@ -531,6 +604,11 @@ func writeReviewPacketRepairArtifact(specPath string, model spec.Model, attempt 
 		Err:           err,
 		AcceptCommand: func(path string) string { return reviewgate.RepairPacketCommand(model.TaskID, path) },
 	})
+	if written {
+		attempt.Model = source.Model
+		attempt.Entry.CanonicalResponseSHA256 = review.CanonicalResponseSHA256(original)
+	}
+	return path, written
 }
 
 func reviewContextGateError(model spec.Model, err error) error {
@@ -601,7 +679,8 @@ func reviewRequiresBuildError(model spec.Model) error {
 	})
 }
 
-func startReviewAttempt(ctx context.Context, sessions SessionStore, model spec.Model, input Input, mode review.Mode, baselineScoped []string, taskChanges []coreworkspace.Mutation, scopeDrift []coreworkspace.Mutation, seal reviewSessionSeal, material reviewevidence.MaterialSeal, hasMaterial bool, now time.Time) (reviewgate.Attempt, error) {
+func startReviewAttempt(ctx context.Context, sessions SessionStore, model spec.Model, input Input, mode review.Mode, baselineScoped []string, taskChanges []coreworkspace.Mutation, scopeDrift []coreworkspace.Mutation, seal reviewSessionSeal, material reviewevidence.MaterialSeal, opts reviewgate.Options) (reviewgate.Attempt, error) {
+	now := opts.Now
 	reason := fmt.Sprintf("review provider running; baseline %d changed path(s), %d task change(s), %d ambient drift change(s)", len(coreworkspace.Paths(baselineScoped)), len(taskChanges), len(scopeDrift))
 	if input.ForceReview && strings.TrimSpace(input.Reason) != "" {
 		reason += "; forced review: " + strings.TrimSpace(input.Reason)
@@ -620,11 +699,12 @@ func startReviewAttempt(ctx context.Context, sessions SessionStore, model spec.M
 		ReviewedDiff:   seal.reviewedDiff,
 		ReviewedSpec:   spec.ContractDigest(model),
 	})
-	if hasMaterial {
+	budget := reviewBudget(input, 0, 0)
+	attemptEntry.ReviewBudget = &budget
+	if material.Digest != "" {
 		attemptEntry.ReviewedScope = append([]string(nil), material.Scope...)
 		attemptEntry.ReviewedMaterialDigest = material.Digest
 	}
-	opts := reviewStartProjectionOptions(now, seal, material, hasMaterial)
 	ledger, err := sessions.AppendTransaction(ctx, model.TaskID, now.Format(time.RFC3339), func(current session.Session) ([]session.Entry, error) {
 		state := reviewgate.Project(current, model, opts)
 		switch state.Kind {
@@ -764,7 +844,13 @@ func recordReviewDossier(ctx context.Context, specs SpecStore, sessions SessionS
 		entry.ReviewedScope = append([]string(nil), material.Scope...)
 		entry.ReviewedMaterialDigest = material.Digest
 	}
-	ledger, err := sessions.AppendTransaction(writeCtx, model.TaskID, now, func(session.Session) ([]session.Entry, error) {
+	ledger, err := sessions.AppendTransaction(writeCtx, model.TaskID, now, func(current session.Session) ([]session.Entry, error) {
+		if attempt.Status == reviewgate.AttemptStatusFailed {
+			latest, ok := reviewgate.LatestAttempt(current, reviewgate.Options{})
+			if !ok || latest.Status != attempt.Status || latest.AttemptID != attempt.AttemptID || latest.Entry.CanonicalResponseSHA256 != attempt.Entry.CanonicalResponseSHA256 {
+				return nil, fmt.Errorf("%w: review attempt changed during recovery", ErrReviewRepairPacketInvalid)
+			}
+		}
 		return []session.Entry{
 			reviewgate.AcceptedAttemptEntry(attempt, "review dossier accepted for recording"),
 			entry,
