@@ -19,6 +19,7 @@ import (
 	corereview "github.com/nilstate/scafld/v2/internal/core/review"
 	"github.com/nilstate/scafld/v2/internal/core/reviewcontext"
 	"github.com/nilstate/scafld/v2/internal/core/reviewevidence"
+	"github.com/nilstate/scafld/v2/internal/core/reviewgate"
 	"github.com/nilstate/scafld/v2/internal/core/session"
 	"github.com/nilstate/scafld/v2/internal/core/spec"
 	coreworkspace "github.com/nilstate/scafld/v2/internal/core/workspace"
@@ -2035,14 +2036,15 @@ func TestPacketRepairCannotReplaceIndependentFailure(t *testing.T) {
 
 func TestIncompleteMutationRequiresRepairBeforeRetry(t *testing.T) {
 	t.Parallel()
-	specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}
+	specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}, path: filepath.Join(t.TempDir(), ".scafld", "specs", "active", "task.md")}
 	prior := blockingDossier("first", "lost write")
 	build := session.Entry{Type: "build", Status: string(spec.StatusReview)}
 	sessions := &fakeSessions{ledger: session.New("task", "now").
 		WithEntry(session.Entry{Type: "review", Status: corereview.VerdictFail, ReviewPacket: corereview.EncodeDossier(prior)}).WithEntry(build)}
-	input := Input{TaskID: "task", MinAttackAngles: 2, ReviewScope: []string{"other.go", "file.go"}}
+	input := Input{TaskID: "task", MinAttackAngles: 2, ReviewScope: []string{"other.go", "file.go", "third.go"}}
 	change := "?? hash-new other.go"
-	workspace := &fakeWorkspace{snapshots: [][]string{{}, {change}}}
+	third := "?? new-third third.go"
+	workspace := &fakeWorkspace{snapshots: [][]string{{}, {change, third}}}
 	_, err := RunWithInput(context.Background(), specs, sessions, workspace, fakeProvider{packet: passingDossierWithMode(corereview.ModeVerify)}, fakeClock{}, input)
 	if !errors.Is(err, corereview.ErrInvalidDossier) {
 		t.Fatal(err)
@@ -2051,7 +2053,7 @@ func TestIncompleteMutationRequiresRepairBeforeRetry(t *testing.T) {
 		t.Fatal("provider called before repair")
 		return corereview.Dossier{}, nil
 	})
-	unchanged := &fakeWorkspace{snapshots: [][]string{{change}, {change}}}
+	unchanged := &fakeWorkspace{snapshots: [][]string{{change, third}, {change, third}}}
 	if _, err = RunWithInput(context.Background(), specs, sessions, unchanged, blocked, fakeClock{}, input); err == nil {
 		t.Fatal("immediate retry allowed")
 	}
@@ -2060,11 +2062,68 @@ func TestIncompleteMutationRequiresRepairBeforeRetry(t *testing.T) {
 		t.Fatal("unchanged build allowed")
 	}
 	sessions.ledger = sessions.ledger.WithEntry(build)
+	partial := &fakeWorkspace{snapshots: [][]string{{third}, {third}}}
+	if _, err = RunWithInput(context.Background(), specs, sessions, partial, blocked, fakeClock{}, input); err == nil {
+		t.Fatal("partial restoration allowed")
+	}
+	sessions.ledger = sessions.ledger.WithEntry(build)
+	beforeRetry := sessions.ledger
 	packet := passingDossierWithAttackCount(2)
 	packet.Mode = corereview.ModeVerify
 	provider := &promptProvider{packet: packet}
 	out, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), provider, fakeClock{}, input)
 	if err != nil || out.Verdict != corereview.VerdictPass || out.Budget.MinAttackAngles != 2 || !strings.Contains(provider.req.Prompt, "lost write") {
 		t.Fatalf("lost prior review on successful repair: %+v %v", out, err)
+	}
+
+	// Exercise the same review through recovery, with an additional
+	// file on this attempt. The prior repair comparison uses the old scope.
+	sessions = &fakeSessions{ledger: beforeRetry}
+	input.ReviewScope = append(input.ReviewScope, "extra.go")
+	input.ProviderName, input.ProviderModel = "claude", "claude-test"
+	response := corereview.EncodeDossier(packet)
+	_, err = RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
+		return corereview.Dossier{}, reviewPacketRepairErr{err: errors.New("missing submission"), source: providerpacket.Source{
+			Provider: "claude", Model: "claude-test", ExpectedSchema: "ReviewDossier", ExpectedSubmitTool: "submit_review", RejectedText: response,
+		}}
+	}), fakeClock{}, input)
+	if err == nil {
+		t.Fatal("expected missing submission")
+	}
+	failed := latestReviewAttemptEntry(t, sessions.ledger, "failed")
+	data, err := os.ReadFile(failed.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := packetrepair.Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.RepairedPacket = json.RawMessage(response)
+	data, err = packetrepair.Encode(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(failed.Path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), nil, fakeClock{}, Input{TaskID: "task", RepairPacketPath: failed.Path})
+	if err != nil || out.Verdict != corereview.VerdictPass {
+		t.Fatalf("recovery: %+v %v", out, err)
+	}
+	entry, ok := reviewgate.LatestReview(sessions.ledger)
+	if !ok || len(entry.ReviewedScope) != 4 {
+		t.Fatalf("recovered scope %v", entry.ReviewedScope)
+	}
+	for _, path := range []string{"file.go", "extra.go"} {
+		changed := &fakeWorkspace{snapshots: [][]string{{"?? updated " + path}}}
+		material, err := changed.MaterialSeal(context.Background(), entry.ReviewedScope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := reviewgate.Project(sessions.ledger, specs.model, reviewgate.Options{HasMaterialSeal: true, MaterialSeal: material})
+		if state.Kind != reviewgate.KindReviewStaleAfterWorkspace {
+			t.Fatalf("%s remained valid after %s changed: %s", state.Kind, path, state.Actual)
+		}
 	}
 }

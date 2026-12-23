@@ -769,3 +769,15 @@ func TestLegacyAttemptNeedsFreshReview(t *testing.T) {
 		t.Fatalf("misleading legacy recovery: %+v", out)
 	}
 }
+
+func TestInterruptedReviewRoutesWorkspaceRepair(t *testing.T) {
+	t.Parallel()
+	ledger := session.New("task", "now").WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "workspace_mutation", ReviewPacket: corereview.EncodeDossier(reviewDossier("workspace_mutation", "changed file"))})
+	out, err := Run(context.Background(), fakeSpecStore{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}, fakeSessionStore{ledger: ledger}, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Review.Verdict != corereview.VerdictFail || out.Review.AttemptStatus != "failed" || out.NextAction.Role != "executor" || out.NextAction.Action != "repair_review_findings" || out.NextAction.AfterCommand != "scafld build task" || out.NextAction.ThenCommand != "scafld review task" {
+		t.Fatalf("review %+v action %+v", out.Review, out.NextAction)
+	}
+}

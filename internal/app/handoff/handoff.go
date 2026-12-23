@@ -94,6 +94,22 @@ func reviewProjectionOptions(ctx context.Context, ledger session.Session, worksp
 	if workspace == nil {
 		return opts
 	}
+	if reviewgate.NeedsWorkspaceRestore(ledger) {
+		if heads, ok := workspace.(interface {
+			ResolveHead(context.Context) (string, bool, error)
+		}); ok {
+			head, exists, headErr := heads.ResolveHead(ctx)
+			snapshot, err := workspace.ChangedFiles(ctx)
+			if err == nil && headErr == nil {
+				if !exists || head == "" {
+					head = "unborn"
+				}
+				current := reviewevidence.ComparisonSnapshot(snapshot)
+				opts.WorkspaceSeal = reviewgate.WorkspaceSeal{Head: head, Dirty: reviewevidence.SnapshotDirty(current), Diff: reviewevidence.SnapshotDigest(current)}
+				opts.HasWorkspaceSeal = true
+			}
+		}
+	}
 	materialScope := reviewgate.ReviewRerunMaterialScope(ledger)
 	if len(materialScope) > 0 {
 		if material, ok := workspace.(workspaceMaterialStatus); ok {
@@ -602,9 +618,8 @@ func writeLatestReviewFindings(b *strings.Builder, state reviewgate.State) {
 	if !state.HasReview || !state.HasDossier || len(state.Dossier.Findings) == 0 {
 		return
 	}
-	entry := state.LatestReview
 	dossier := state.Dossier
-	fmt.Fprintf(b, "\n## Review Dossier\n\nVerdict: %s\nMode: %s\n", entry.Status, dossier.Mode)
+	fmt.Fprintf(b, "\n## Review Dossier\n\nVerdict: %s\nMode: %s\n", dossier.Verdict, dossier.Mode)
 	if dossier.Summary != "" {
 		fmt.Fprintf(b, "Summary: %s\n", corereview.EvidenceText(dossier.Summary))
 	}

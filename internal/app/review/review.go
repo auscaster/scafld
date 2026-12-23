@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -220,18 +221,24 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 		return Output{}, reviewGateError(model, err, "review workspace head unavailable", err.Error())
 	}
 	preReviewMaterialScope := reviewMaterialScope(scope, beforeComparison)
-	if rerunScope := reviewgate.ReviewRerunMaterialScope(ledger); len(rerunScope) > 0 {
-		preReviewMaterialScope = rerunScope
-	}
 	preReviewMaterial, hasPreReviewMaterial, preReviewMaterialErr := reviewMaterialSeal(ctx, workspace, preReviewMaterialScope)
 	if preReviewMaterialErr != nil {
 		return Output{}, reviewGateError(model, preReviewMaterialErr, "review material seal failed", preReviewMaterialErr.Error())
+	}
+	// Compare the old scope only for the rerun decision. Recovery must
+	// always be bound to the full scope of this new review.
+	opts := reviewStartProjectionOptions(nowTime, seal, preReviewMaterial, hasPreReviewMaterial)
+	if prior := reviewgate.ReviewRerunMaterialScope(ledger); len(prior) > 0 && !slices.Equal(preReviewMaterialScope, prior) {
+		opts.MaterialSeal, opts.HasMaterialSeal, err = reviewMaterialSeal(ctx, workspace, prior)
+		if err != nil {
+			return Output{}, reviewGateError(model, err, "review material seal failed", err.Error())
+		}
 	}
 	if err := appendReviewStage(ctx, sessions, model.TaskID, "hashing", "completed", reviewHashingStageReason(preReviewMaterial, hasPreReviewMaterial), clock.Now()); err != nil {
 		return Output{}, err
 	}
 	now := nowTime.Format(time.RFC3339)
-	attempt, err := startReviewAttempt(ctx, sessions, model, input, mode, baselineScoped, taskChanges, scopeDrift, seal, preReviewMaterial, hasPreReviewMaterial, nowTime)
+	attempt, err := startReviewAttempt(ctx, sessions, model, input, mode, baselineScoped, taskChanges, scopeDrift, seal, preReviewMaterial, opts)
 	if err != nil {
 		return Output{}, err
 	}
@@ -261,8 +268,7 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 	}
 	// A host-side failure is mandatory and cannot supply provider coverage.
 	dossier = applyRequestedBudget(dossier, reviewBudget(input, 0, 0))
-	changes := reviewBlockingMutations(beforeFull, afterFull, scope, path)
-	mutated := coreworkspace.MutationStrings(changes)
+	mutated := coreworkspace.MutationStrings(reviewBlockingMutations(beforeFull, afterFull, scope, path))
 	failure := "review provider failed"
 	if err == nil {
 		failure = "review dossier invalid"
@@ -284,21 +290,11 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 			guard := workspaceMutationFinding(mutated)
 			err = fmt.Errorf("%w (%s)", err, guard.Evidence)
 			// The failed attempt retains a host finding, never an accepted
-			// provider decision. Seal what changed, after the mutation.
+			// provider decision. Keep the pre-review seal for restoration.
 			attempt.Entry.ReviewPacket = review.EncodeDossier(review.Dossier{
 				Verdict: review.VerdictFail, Mode: mode, Provider: "scafld", Summary: guard.Summary,
 				Findings: []review.Finding{guard}, AttackLog: []review.AttackLogEntry{mutationCheck(mutated)},
 			})
-			var paths []string
-			for _, change := range changes {
-				paths = append(paths, change.Path)
-			}
-			paths = reviewMaterialScope(paths, nil)
-			after, _, sealErr := reviewMaterialSeal(postReviewCtx, workspace, paths)
-			attempt.ReviewedScope, attempt.ReviewedMaterialDigest = paths, after.Digest
-			if sealErr != nil {
-				err = errors.Join(err, sealErr)
-			}
 		}
 		reason, diagnosticPath := diagnostics.FailureReason(failure, err, 240)
 		var repairAction *gate.RepairAction
@@ -671,7 +667,8 @@ func reviewRequiresBuildError(model spec.Model) error {
 	})
 }
 
-func startReviewAttempt(ctx context.Context, sessions SessionStore, model spec.Model, input Input, mode review.Mode, baselineScoped []string, taskChanges []coreworkspace.Mutation, scopeDrift []coreworkspace.Mutation, seal reviewSessionSeal, material reviewevidence.MaterialSeal, hasMaterial bool, now time.Time) (reviewgate.Attempt, error) {
+func startReviewAttempt(ctx context.Context, sessions SessionStore, model spec.Model, input Input, mode review.Mode, baselineScoped []string, taskChanges []coreworkspace.Mutation, scopeDrift []coreworkspace.Mutation, seal reviewSessionSeal, material reviewevidence.MaterialSeal, opts reviewgate.Options) (reviewgate.Attempt, error) {
+	now := opts.Now
 	reason := fmt.Sprintf("review provider running; baseline %d changed path(s), %d task change(s), %d ambient drift change(s)", len(coreworkspace.Paths(baselineScoped)), len(taskChanges), len(scopeDrift))
 	if input.ForceReview && strings.TrimSpace(input.Reason) != "" {
 		reason += "; forced review: " + strings.TrimSpace(input.Reason)
@@ -692,11 +689,10 @@ func startReviewAttempt(ctx context.Context, sessions SessionStore, model spec.M
 	})
 	budget := reviewBudget(input, 0, 0)
 	attemptEntry.ReviewBudget = &budget
-	if hasMaterial {
+	if material.Digest != "" {
 		attemptEntry.ReviewedScope = append([]string(nil), material.Scope...)
 		attemptEntry.ReviewedMaterialDigest = material.Digest
 	}
-	opts := reviewStartProjectionOptions(now, seal, material, hasMaterial)
 	ledger, err := sessions.AppendTransaction(ctx, model.TaskID, now.Format(time.RFC3339), func(current session.Session) ([]session.Entry, error) {
 		state := reviewgate.Project(current, model, opts)
 		switch state.Kind {

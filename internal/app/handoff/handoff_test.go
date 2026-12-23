@@ -538,3 +538,17 @@ func TestLegacyAttemptHandoffRequestsFreshReview(t *testing.T) {
 		t.Fatal("handoff suggested a repair without the original limits")
 	}
 }
+
+func TestInterruptedReviewRoutesWorkspaceRepair(t *testing.T) {
+	t.Parallel()
+	ledger := session.New("task", "now").WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "workspace_mutation", ReviewPacket: corereview.EncodeDossier(reviewDossier())})
+	out, err := Run(context.Background(), fakeSpecStore{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}, fakeSessionStore{ledger: ledger}, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Verdict: fail\n", "Latest review attempt: failed", "Repair focus:", "scafld build task"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %s in %s", want, out)
+		}
+	}
+}

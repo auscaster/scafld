@@ -252,6 +252,10 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 				state.Kind = KindReviewNeedsOperatorDecision
 				state.Reason = "review rerun needs material repair or operator decision"
 				state.Actual = "latest build evidence is newer, but task material and spec match the failed review"
+				if isGuardFailure(repair.ReviewEntry) {
+					state.Reason = "restore the pre-review workspace and rebuild before retrying"
+					state.Actual = "the original workspace or contract has not been verified"
+				}
 				state.Evidence = []string{EntryReference(repair.RepairEntry), EntryReference(repair.ReviewEntry)}
 				state.Blockers = reviewFindingSummaries(repair.Dossier.Findings)
 				state.CanStartReview = false
@@ -329,6 +333,13 @@ func ReviewRerunMaterialScope(ledger session.Session) []string {
 	return nonEmptySlice(repair.ReviewEntry.ReviewedScope)
 }
 
+// NeedsWorkspaceRestore reports whether a repair build follows an interrupted
+// review that changed the workspace.
+func NeedsWorkspaceRestore(ledger session.Session) bool {
+	repair, ok := latestReviewRepairWindow(ledger)
+	return ok && isGuardFailure(repair.ReviewEntry)
+}
+
 // A failed attempt can carry a host guard finding. It blocks retries
 // like any other review failure but supplies no provider coverage.
 func isGuardFailure(entry session.Entry) bool {
@@ -378,8 +389,12 @@ foundRepair:
 
 func reviewRepairEvidenceChanged(model spec.Model, failed session.Entry, opts Options) bool {
 	if isGuardFailure(failed) {
-		// Never take an unchanged or unreadable post-mutation seal as a repair.
-		return opts.HasMaterialSeal && failed.ReviewedMaterialDigest != "" && opts.MaterialSeal.Digest != "" && opts.MaterialSeal.Digest != failed.ReviewedMaterialDigest
+		// A different digest alone could leave other mutations in place.
+		// Require the original pre-review workspace and contract.
+		before := WorkspaceSeal{Head: failed.ReviewedHead, Dirty: failed.ReviewedDirty, Diff: failed.ReviewedDiff}
+		return opts.HasWorkspaceSeal && before.Head != "" && before.Diff != "" && opts.WorkspaceSeal == before &&
+			spec.ContractDigest(model) == failed.ReviewedSpec &&
+			(failed.ReviewedMaterialDigest == "" || (opts.HasMaterialSeal && opts.MaterialSeal.Digest == failed.ReviewedMaterialDigest))
 	}
 	recordedSpec := strings.TrimSpace(failed.ReviewedSpec)
 	if recordedSpec == "" {
