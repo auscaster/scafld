@@ -1579,15 +1579,35 @@ func TestWorkspaceMutationGuardPreservesMutationWhenProviderOutputIsInvalid(t *t
 	provider := providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
 		return corereview.Dossier{}, errors.New("invalid provider output")
 	})
-	out, err := RunWithInput(context.Background(), specs, &fakeSessions{}, workspace, provider, fakeClock{}, Input{TaskID: "task", Mode: corereview.ModeVerify, ForceMode: true, ReviewDepth: "standard"})
-	if err != nil {
-		t.Fatal(err)
+	sessions := &fakeSessions{}
+	_, err := RunWithInput(context.Background(), specs, sessions, workspace, provider, fakeClock{}, Input{TaskID: "task", Mode: corereview.ModeVerify, ForceMode: true, ReviewDepth: "standard"})
+	failed := latestReviewAttemptEntry(t, sessions.ledger, "failed")
+	if err == nil || !strings.Contains(failed.Reason, "workspace_mutation") || !strings.Contains(failed.Reason, "invalid provider output") || failed.ReviewMode != "verify" || failed.ReviewBudget.Depth != "standard" {
+		t.Fatalf("mutation and invalid response must fail the attempt: %+v %v", failed, err)
 	}
-	if out.Verdict != corereview.VerdictFail || out.Mode != corereview.ModeVerify || len(out.Findings) != 1 || out.Findings[0].ID != "workspace_mutation" {
-		t.Fatalf("mutation guard should surface workspace mutation over provider parse failure: %+v", out)
-	}
-	if out.Budget.ActualFindings != 1 || out.Budget.ActualAttackAngles != 1 || out.Budget.Depth != "standard" {
-		t.Fatalf("budget = %+v", out.Budget)
+}
+
+func TestWorkspaceGuardCannotCompleteProviderBudget(t *testing.T) {
+	t.Parallel()
+	for _, minimum := range []int{2, 3} {
+		specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}
+		sessions := &fakeSessions{}
+		workspace := &fakeWorkspace{snapshots: [][]string{{}, {"?? hash-new added"}}}
+		_, err := RunWithInput(context.Background(), specs, sessions, workspace, fakeProvider{packet: passingDossier()}, fakeClock{}, Input{TaskID: "task", MinAttackAngles: minimum})
+		failed := latestReviewAttemptEntry(t, sessions.ledger, "failed")
+		if !errors.Is(err, corereview.ErrInvalidDossier) || !strings.Contains(failed.Reason, "workspace_mutation") || !strings.Contains(failed.Reason, "requested at least") || !strings.Contains(failed.Reason, "added") {
+			t.Fatalf("incomplete provider work must fail with mutation evidence: %+v %v", failed, err)
+		}
+		for _, entry := range sessions.ledger.Entries {
+			if entry.Type == "review" || (entry.Type == "review_attempt" && entry.Status == "accepted") {
+				t.Fatal("mutation supplied missing provider coverage")
+			}
+		}
+		ledger := sessions.ledger.WithEntry(session.Entry{Type: "build", Status: string(spec.StatusReview)})
+		mode, targets, err := reviewTargets(ledger, Input{UseConfiguredMinimum: true, MinAttackAngles: minimum})
+		if err != nil || mode != corereview.ModeDiscover || len(targets) != 0 {
+			t.Fatalf("coverage narrowed: %v %+v %v", mode, targets, err)
+		}
 	}
 }
 

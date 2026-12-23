@@ -261,50 +261,46 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 	}
 	// A host-side failure is mandatory and cannot supply provider coverage.
 	dossier = applyRequestedBudget(dossier, reviewBudget(input, 0, 0))
-	budgetErr := validateRequestedBudget(dossier)
-	if mutated := coreworkspace.MutationStrings(reviewBlockingMutations(beforeFull, afterFull, scope, path)); len(mutated) > 0 {
+	mutated := coreworkspace.MutationStrings(reviewBlockingMutations(beforeFull, afterFull, scope, path))
+	failure := "review provider failed"
+	if err == nil {
+		failure = "review dossier invalid"
+		if dossier.Mode != mode {
+			err = fmt.Errorf("%w: mode %q does not match requested mode %q", review.ErrInvalidDossier, dossier.Mode, mode)
+		} else {
+			err = review.ValidateDossier(dossier)
+		}
+		if err == nil {
+			failure = "review dossier budget invalid"
+			err = validateRequestedBudget(dossier)
+		}
+	}
+	if err != nil {
+		if len(mutated) > 0 {
+			// Do not replace earlier evidence with an incomplete review.
+			// The mutation also disqualifies the response from recovery.
+			failure = "workspace_mutation: " + failure
+			err = fmt.Errorf("%w (%s)", err, workspaceMutationFinding(mutated).Evidence)
+		}
+		reason, diagnosticPath := diagnostics.FailureReason(failure, err, 240)
+		var repairAction *gate.RepairAction
+		if len(mutated) == 0 {
+			if repairPath, ok := writeReviewPacketRepairArtifact(path, model, &attempt, err); ok {
+				diagnosticPath = repairPath
+				reason = diagnostics.CompactOneLine("review provider failed: "+err.Error()+" (repair artifact: "+repairPath+")", 240)
+				action := packetrepair.ReviewAction(model.TaskID, repairPath)
+				repairAction = &action
+			}
+		}
+		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, failure, err.Error(), repairAction)
+	}
+	if len(mutated) > 0 {
 		dossier.Findings = append(dossier.Findings, workspaceMutationFinding(mutated))
 		dossier.AttackLog = append(dossier.AttackLog, review.AttackLogEntry{Target: "workspace mutation guard", Attack: "compare pre-review and post-review workspace snapshots", Result: review.AttackResultFinding, Notes: strings.Join(mutated, ", ")})
 		dossier.Summary = appendSummary(dossier.Summary, "Workspace changed during review; review failed closed.")
 		dossier.Verdict = review.VerdictFromFindings(dossier.Findings)
-		if dossier.Mode == "" {
-			dossier.Mode = mode
-		}
-		if dossier.Provider == "" {
-			dossier.Provider = "scafld"
-		}
 		dossier.Budget.ActualFindings = len(dossier.Findings)
 		dossier.Budget.ActualAttackAngles = len(dossier.AttackLog)
-		if budgetErr != nil {
-			dossier.Summary = appendSummary(dossier.Summary, budgetErr.Error())
-		}
-		// The mutation itself forces a failed verdict even if the
-		// provider failed or supplied an incomplete response.
-		err, budgetErr = nil, nil
-	}
-	if err != nil {
-		reason, diagnosticPath := diagnostics.FailureReason("review provider failed", err, 240)
-		var repairAction *gate.RepairAction
-		if repairPath, ok := writeReviewPacketRepairArtifact(path, model, &attempt, err); ok {
-			diagnosticPath = repairPath
-			reason = diagnostics.CompactOneLine("review provider failed: "+err.Error()+" (repair artifact: "+repairPath+")", 240)
-			action := packetrepair.ReviewAction(model.TaskID, repairPath)
-			repairAction = &action
-		}
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review provider failed", err.Error(), repairAction)
-	}
-	if dossier.Mode != mode {
-		err := fmt.Errorf("%w: mode %q does not match requested mode %q", review.ErrInvalidDossier, dossier.Mode, mode)
-		reason, diagnosticPath := diagnostics.FailureReason("review dossier invalid", err, 240)
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier invalid", err.Error())
-	}
-	if err := review.ValidateDossier(dossier); err != nil {
-		reason, diagnosticPath := diagnostics.FailureReason("review dossier invalid", err, 240)
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier invalid", err.Error())
-	}
-	if err := budgetErr; err != nil {
-		reason, diagnosticPath := diagnostics.FailureReason("review dossier budget invalid", err, 240)
-		return recordFailedReviewAttempt(ctx, sessions, model, attempt, reason, diagnosticPath, now, err, "review dossier budget invalid", err.Error())
 	}
 	material, hasMaterial, materialErr := reviewMaterialSeal(postReviewCtx, workspace, reviewMaterialScope(scope, beforeComparison))
 	if materialErr != nil {

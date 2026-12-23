@@ -1434,3 +1434,27 @@ func TestClaudeEventName(t *testing.T) {
 		t.Fatalf("event = %q", got)
 	}
 }
+
+func TestMissingSubmissionCannotChooseBetweenDecisions(t *testing.T) {
+	t.Parallel()
+	pass, fail := dossierJSON(review.VerdictPass), dossierJSON(review.VerdictFail)
+	fenced := func(raw string) string { return "```json\n" + raw + "\n```" }
+	for _, results := range [][]string{
+		{fenced(pass) + "\n" + fenced(fail)}, {fenced(fail) + "\n" + fenced(pass)},
+		{pass, fenced(fail)}, {pass + "\n" + fenced(fail)}, {fenced(pass) + "\n" + fail},
+	} {
+		stdout := `{"type":"system","subtype":"init","model":"claude-test","session_id":"observed-session"}` + "\n"
+		for _, text := range results {
+			raw, err := json.Marshal(map[string]string{"type": "result", "result": text})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdout += string(raw) + "\n"
+		}
+		runner := &fakeRunner{result: execution.Result{Stdout: stdout}}
+		_, err := (ClaudeProvider{Runner: runner, SessionID: "00000000-0000-4000-8000-000000000000"}).Invoke(context.Background(), review.Request{TaskID: "task"})
+		if !errors.Is(err, ErrProviderFailed) || providerPacketSourceFromTestError(t, err).RejectedText != "" {
+			t.Fatalf("ambiguous provider result offered for repair: %v", err)
+		}
+	}
+}
