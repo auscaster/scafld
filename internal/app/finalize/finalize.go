@@ -327,7 +327,7 @@ func receiptAcceptance(results []acceptance.CriterionResult) []receipt.Acceptanc
 			EvidenceSHA256:     result.EvidenceDigest,
 			EvidenceActor:      result.EvidenceActor,
 			EvidenceRecordedAt: result.EvidenceRecordedAt,
-			Diagnostic:         result.DiagnosticPath,
+			// DiagnosticPath points to a private, untracked log. Only sign portable evidence.
 		})
 	}
 	return out

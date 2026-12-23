@@ -517,13 +517,8 @@ func (p *parser) startHardenObservation(value string) {
 	if value == "" {
 		return
 	}
-	normalized := normalizeHardenName(value)
-	for i := range p.hardenRound.Observations {
-		if normalizeHardenName(p.hardenRound.Observations[i].Dimension) == normalized {
-			p.hardenObservation = &p.hardenRound.Observations[i]
-			return
-		}
-	}
+	// A dimension describes the topic, not the identity of an observation.
+	// Every bullet starts a separate record, including repeated dimensions.
 	p.hardenRound.Observations = append(p.hardenRound.Observations, spec.HardenObservation{Dimension: value})
 	p.hardenObservation = &p.hardenRound.Observations[len(p.hardenRound.Observations)-1]
 }
@@ -564,10 +559,6 @@ func (p *parser) handleHardenDetail(value string) bool {
 		return true
 	}
 	return true
-}
-
-func normalizeHardenName(value string) string {
-	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
 }
 
 func (p *parser) handleListItem(line string) bool {

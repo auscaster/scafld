@@ -845,3 +845,62 @@ func fixtureModel() spec.Model {
 		Metadata: map[string]string{},
 	}
 }
+
+func TestNextRoundRetainsMultipleObservationsPerDimension(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := Store{Root: t.TempDir()}
+	model := fixtureModel()
+	model.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "needs_revision", Shape: spec.HardenShape{SharedOwner: "`lib/queue`"}, Observations: []spec.HardenObservation{
+		{Dimension: "design", Result: "blocks", Anchor: "spec_gap:Scope", Note: "First decision.", Status: "open"},
+		{Dimension: "design", Result: "advisory", Anchor: "spec_gap:Risks", Note: "Second decision."},
+	}}}
+	path, err := store.CreateDraft(ctx, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, _, err := store.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.HardenRounds = append(current.HardenRounds, spec.HardenRound{ID: "round-2", Status: "in_progress"})
+	if err := store.Save(ctx, path, current); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, first, found := strings.Cut(string(initial), "### round-1")
+	first, _, _ = strings.Cut(first, "## Planning Log")
+	if !found || strings.TrimSpace(first) == "" || !strings.Contains(string(saved), "### round-1"+strings.TrimRight(first, "\n")+"\n\n### round-2") {
+		t.Fatalf("second save altered the recorded first round: %q saved %q", first, strings.Split(string(saved), "## Harden Rounds")[1])
+	}
+	loaded, _, err := store.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.HardenRounds) != 2 || len(loaded.HardenRounds[0].Observations) != 2 {
+		t.Fatalf("observations lost on reload: %+v", loaded.HardenRounds)
+	}
+	if !strings.Contains(first, "Shared owner: `lib/queue`") {
+		t.Fatal("missing quoted source fixture")
+	}
+	loaded.HardenRounds[1].Status = "passed"
+	if err := store.Save(ctx, path, loaded); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(finished), "### round-1"+strings.TrimRight(first, "\n")+"\n\n### round-2") {
+		t.Fatalf("finishing later round changed prior history: %v", err)
+	}
+	for i, want := range model.HardenRounds[0].Observations {
+		if got := loaded.HardenRounds[0].Observations[i]; got != want {
+			t.Errorf("observation %d = %+v, want %+v", i, got, want)
+		}
+	}
+}

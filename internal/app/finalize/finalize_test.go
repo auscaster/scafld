@@ -445,3 +445,14 @@ func TestRunRefusesUnauditedOperatorOverrideBeforeAcceptance(t *testing.T) {
 		t.Fatal("unaudited override reached acceptance/signing")
 	}
 }
+
+func TestReceiptKeepsLocalDiagnosticsPrivate(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"", "/home/operator/.scafld/runs/task/artifacts/commands/ac1-42.txt", "../private.txt", "C:\\work\\artifact.txt", ".scafld/runs/task/artifacts/commands/ac1-42.txt"} {
+		results := []acceptance.CriterionResult{{ID: "ac1", DiagnosticPath: path, StdoutDigest: "digest", Status: "pass"}}
+		got := receiptAcceptance(results)[0]
+		if got.Diagnostic != "" || got.OutputSHA256 != "digest" || got.Status != "pass" || results[0].DiagnosticPath != path {
+			t.Errorf("published or mutated evidence for %q: %+v", path, got)
+		}
+	}
+}

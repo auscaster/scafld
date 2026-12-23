@@ -37,6 +37,14 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 	for _, key := range currentDoc.order {
 		seen[key] = true
 		if replacement, ok := replacements[key]; ok {
+			if key == "section:harden rounds" && len(previous.HardenRounds) > 0 {
+				merged, err := mergeRoundHistory(currentDoc.segments[key], replacement, previous.HardenRounds, next.HardenRounds)
+				if err != nil {
+					return nil, err
+				}
+				b.WriteString(merged)
+				continue
+			}
 			if strings.HasPrefix(key, "phase:") {
 				if merged, ok := mergeLiteratePhaseSegment(currentDoc.segments[key], replacement); ok {
 					b.WriteString(merged)
@@ -303,4 +311,57 @@ func upsertPhaseStatus(segment string, status string) string {
 	out = append(out, insert...)
 	out = append(out, lines[insertAt:]...)
 	return strings.Join(out, "\n")
+}
+
+// Preserve source bytes of the unchanged prefix when appending or
+// completing a round. Re-rendering earlier records loses native quoting.
+func mergeRoundHistory(source, replacement string, previous, next []spec.HardenRound) (string, error) {
+	unchanged := 0
+	for unchanged < len(previous) && unchanged < len(next) {
+		var a, b strings.Builder
+		renderHardenRound(&a, previous[unchanged])
+		renderHardenRound(&b, next[unchanged])
+		if a.String() != b.String() {
+			break
+		}
+		unchanged++
+	}
+	if unchanged == 0 || unchanged >= len(next) {
+		return replacement, nil
+	}
+	boundary := func(text string, rounds []spec.HardenRound) (int, error) {
+		if unchanged == len(rounds) {
+			return len(text), nil
+		}
+		fenced := false
+		index := 0
+		for _, line := range spanLines(text) {
+			if strings.HasPrefix(line.text, "```") {
+				fenced = !fenced
+				continue
+			}
+			if fenced {
+				continue
+			}
+			if strings.HasPrefix(line.text, "### ") {
+				if index == unchanged && strings.TrimSpace(line.text[4:]) == rounds[index].ID {
+					return line.start, nil
+				}
+				index++
+			} else if index == 0 && strings.HasPrefix(line.text, "- ") && strings.Contains(line.text, ":") {
+				// The native reader also accepts a legacy first round bullet.
+				index++
+			}
+		}
+		return 0, fmt.Errorf("%w: cannot identify hardening round boundary", ErrMalformedMarkdown)
+	}
+	oldEnd, err := boundary(source, previous)
+	if err != nil {
+		return "", err
+	}
+	newStart, err := boundary(replacement, next)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(source[:oldEnd], "\r\n") + "\n\n" + replacement[newStart:], nil
 }
