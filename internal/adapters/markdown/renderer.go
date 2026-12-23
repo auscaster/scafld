@@ -3,6 +3,7 @@ package markdown
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/acceptance"
@@ -231,31 +232,44 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 	fmt.Fprintf(b, "\n")
 }
 
+// A field occupies one physical line. Use the parser's existing quoted
+// value grammar for embedded breaks and values it would otherwise decode.
+func hardenValue(value string) string {
+	if strings.ContainsAny(value, "\r\n") || cleanSpecValue(value) != value {
+		return strconv.Quote(value)
+	}
+	return value
+}
+
 func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 	fmt.Fprintf(b, "### %s\n\n", fallback(round.ID, "round"))
-	fmt.Fprintf(b, "Status: %s\n", fallback(round.Status, "in_progress"))
-	fmt.Fprintf(b, "Started: %s\n", fallback(round.StartedAt, "none"))
-	fmt.Fprintf(b, "Ended: %s\n", fallback(round.EndedAt, "none"))
+	fmt.Fprintf(b, "Status: %s\n", hardenValue(fallback(round.Status, "in_progress")))
+	fmt.Fprintf(b, "Started: %s\n", hardenValue(fallback(round.StartedAt, "none")))
+	fmt.Fprintf(b, "Ended: %s\n", hardenValue(fallback(round.EndedAt, "none")))
 	if round.SpecDigest != "" {
-		fmt.Fprintf(b, "Spec digest: %s\n", round.SpecDigest)
+		fmt.Fprintf(b, "Spec digest: %s\n", hardenValue(round.SpecDigest))
 	}
 	if round.Verdict != "" {
-		fmt.Fprintf(b, "Verdict: %s\n", round.Verdict)
+		fmt.Fprintf(b, "Verdict: %s\n", hardenValue(round.Verdict))
 	}
 	if round.Provider != "" {
-		fmt.Fprintf(b, "Provider: %s\n", round.Provider)
+		fmt.Fprintf(b, "Provider: %s\n", hardenValue(round.Provider))
 	}
 	if round.Model != "" {
-		fmt.Fprintf(b, "Model: %s\n", round.Model)
+		fmt.Fprintf(b, "Model: %s\n", hardenValue(round.Model))
 	}
 	if round.OutputFormat != "" {
-		fmt.Fprintf(b, "Output format: %s\n", round.OutputFormat)
+		fmt.Fprintf(b, "Output format: %s\n", hardenValue(round.OutputFormat))
 	}
 	if round.Summary != "" {
-		fmt.Fprintf(b, "Summary: %s\n", round.Summary)
+		fmt.Fprintf(b, "Summary: %s\n", hardenValue(round.Summary))
 	}
 	if round.DiagnosticPath != "" {
-		fmt.Fprintf(b, "Diagnostic: `%s`\n", round.DiagnosticPath)
+		diagnostic := strconv.Quote(round.DiagnosticPath)
+		if !strings.ContainsAny(round.DiagnosticPath, "\r\n`") {
+			diagnostic = "`" + round.DiagnosticPath + "`"
+		}
+		fmt.Fprintf(b, "Diagnostic: %s\n", diagnostic)
 	}
 	renderHardenShape(b, round.Shape)
 	fmt.Fprintf(b, "\n")
@@ -264,26 +278,26 @@ func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 		fmt.Fprintf(b, "- none\n\n")
 	} else {
 		for _, observation := range round.Observations {
-			fmt.Fprintf(b, "- %s\n", fallback(observation.Dimension, "observation"))
-			fmt.Fprintf(b, "  - Result: %s\n", observation.Result)
-			fmt.Fprintf(b, "  - Anchor: %s\n", observation.Anchor)
+			fmt.Fprintf(b, "- %s\n", hardenValue(fallback(observation.Dimension, "observation")))
+			fmt.Fprintf(b, "  - Result: %s\n", hardenValue(observation.Result))
+			fmt.Fprintf(b, "  - Anchor: %s\n", hardenValue(observation.Anchor))
 			if observation.Note != "" {
-				fmt.Fprintf(b, "  - Note: %s\n", observation.Note)
+				fmt.Fprintf(b, "  - Note: %s\n", hardenValue(observation.Note))
 			}
 			if observation.Question != "" {
-				fmt.Fprintf(b, "  - Question: %s\n", observation.Question)
+				fmt.Fprintf(b, "  - Question: %s\n", hardenValue(observation.Question))
 			}
 			if observation.Recommended != "" {
-				fmt.Fprintf(b, "  - Recommended answer: %s\n", observation.Recommended)
+				fmt.Fprintf(b, "  - Recommended answer: %s\n", hardenValue(observation.Recommended))
 			}
 			if observation.IfUnanswered != "" {
-				fmt.Fprintf(b, "  - If unanswered: %s\n", observation.IfUnanswered)
+				fmt.Fprintf(b, "  - If unanswered: %s\n", hardenValue(observation.IfUnanswered))
 			}
 			if observation.Default != "" {
-				fmt.Fprintf(b, "  - Default: %s\n", observation.Default)
+				fmt.Fprintf(b, "  - Default: %s\n", hardenValue(observation.Default))
 			}
 			if observation.Status != "" {
-				fmt.Fprintf(b, "  - Status: %s\n", observation.Status)
+				fmt.Fprintf(b, "  - Status: %s\n", hardenValue(observation.Status))
 			}
 		}
 		fmt.Fprintf(b, "\n")
@@ -291,12 +305,12 @@ func renderHardenRound(b *strings.Builder, round spec.HardenRound) {
 }
 
 func renderHardenShape(b *strings.Builder, shape spec.HardenShape) {
-	fmt.Fprintf(b, "Shape decision: %s\n", fallback(shape.Decision, ""))
-	fmt.Fprintf(b, "True shape: %s\n", fallback(shape.TrueShape, ""))
-	fmt.Fprintf(b, "Minimal plan: %s\n", fallback(shape.MinimalPlan, ""))
-	fmt.Fprintf(b, "Shared owner: %s\n", fallback(shape.SharedOwner, ""))
-	fmt.Fprintf(b, "Adapter boundaries: %s\n", fallback(strings.Join(shape.AdapterBoundaries, "; "), ""))
-	fmt.Fprintf(b, "Required spec edits: %s\n", strings.Join(shape.RequiredSpecEdits, "; "))
+	fmt.Fprintf(b, "Shape decision: %s\n", hardenValue(fallback(shape.Decision, "")))
+	fmt.Fprintf(b, "True shape: %s\n", hardenValue(fallback(shape.TrueShape, "")))
+	fmt.Fprintf(b, "Minimal plan: %s\n", hardenValue(fallback(shape.MinimalPlan, "")))
+	fmt.Fprintf(b, "Shared owner: %s\n", hardenValue(fallback(shape.SharedOwner, "")))
+	fmt.Fprintf(b, "Adapter boundaries: %s\n", hardenValue(fallback(strings.Join(shape.AdapterBoundaries, "; "), "")))
+	fmt.Fprintf(b, "Required spec edits: %s\n", hardenValue(strings.Join(shape.RequiredSpecEdits, "; ")))
 }
 
 func renderBullets(b *strings.Builder, items []string) {

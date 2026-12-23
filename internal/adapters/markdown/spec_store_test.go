@@ -851,7 +851,7 @@ func TestNextRoundRetainsMultipleObservationsPerDimension(t *testing.T) {
 	ctx := context.Background()
 	store := Store{Root: t.TempDir()}
 	model := fixtureModel()
-	model.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "needs_revision", Shape: spec.HardenShape{SharedOwner: "`lib/queue`"}, Observations: []spec.HardenObservation{
+	model.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "needs_revision", Shape: spec.HardenShape{SharedOwner: "lib/queue"}, Observations: []spec.HardenObservation{
 		{Dimension: "design", Result: "blocks", Anchor: "spec_gap:Scope", Note: "First decision.", Status: "open"},
 		{Dimension: "design", Result: "advisory", Anchor: "spec_gap:Risks", Note: "Second decision."},
 	}}}
@@ -861,6 +861,11 @@ func TestNextRoundRetainsMultipleObservationsPerDimension(t *testing.T) {
 	}
 	initial, err := os.ReadFile(path)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Existing source may use the adapter's alternate quote syntax.
+	initial = []byte(strings.Replace(string(initial), "Shared owner: lib/queue", "Shared owner: `lib/queue`", 1))
+	if err := os.WriteFile(path, initial, 0600); err != nil {
 		t.Fatal(err)
 	}
 	current, _, err := store.Load(ctx, model.TaskID)
@@ -957,5 +962,67 @@ func TestSaveRoundBoundariesComeFromOriginalMarkdown(t *testing.T) {
 				t.Fatalf("historical bytes changed for %q", prior)
 			}
 		}
+	}
+}
+
+func TestClosingRoundEncodesEvidenceAsData(t *testing.T) {
+	t.Parallel()
+	for _, note := range []string{"Example:\n## Planning Log", "Example:\n```go", "Example:\r\n### round-7", "Example:\n  - Status: open", "Example:\n- design", "Example:\n# issue", "Example:\n## Harden Rounds"} {
+		ctx := context.Background()
+		store := Store{Root: t.TempDir()}
+		m := fixtureModel()
+		m.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: "needs_revision"}, {ID: "round-2", Status: "in_progress"}}
+		path, err := store.CreateDraft(ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded, _, err := store.Load(ctx, m.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest := &loaded.HardenRounds[1]
+		latest.Status = "passed"
+		latest.Summary = note
+		latest.Shape.TrueShape = note
+		latest.Shape.AdapterBoundaries = []string{"one", note}
+		latest.Observations = []spec.HardenObservation{{Dimension: "design", Anchor: "spec_gap:Scope", Note: note, Result: "advisory", Recommended: note}}
+		if err := store.Save(ctx, path, loaded); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, _, err := store.Load(ctx, m.TaskID)
+		if err != nil || len(reloaded.HardenRounds) != 2 {
+			t.Fatalf("invalid save: %v", err)
+		}
+		got := reloaded.HardenRounds[1]
+		if got.Status != "passed" || got.Summary != note || got.Shape.TrueShape != note || len(got.Shape.AdapterBoundaries) != 2 || got.Shape.AdapterBoundaries[1] != note || len(got.Observations) != 1 || got.Observations[0] != latest.Observations[0] {
+			t.Fatalf("changed provider evidence: %+v", got)
+		}
+		reloaded.HardenRounds = append(reloaded.HardenRounds, spec.HardenRound{ID: "round-3", Status: "in_progress"})
+		if err := store.Save(ctx, path, reloaded); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInvalidSaveLeavesOriginalSourceIntact(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := Store{Root: t.TempDir()}
+	m := fixtureModel()
+	path, err := store.CreateDraft(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.HardenRounds = []spec.HardenRound{{ID: "round-1\n## Planning Log", Status: "in_progress"}}
+	if err := store.Save(ctx, path, m); err == nil {
+		t.Fatal("committed malformed round")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || string(original) != string(current) {
+		t.Fatalf("lost original file: %v", err)
 	}
 }

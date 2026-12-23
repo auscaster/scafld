@@ -77,7 +77,24 @@ func updateSpecMarkdown(current []byte, previous spec.Model, next spec.Model) ([
 		}
 		b.WriteString(replacement)
 	}
-	return []byte(b.String()), nil
+	assembled := b.String()
+	if _, err := splitDocument(assembled); err != nil {
+		return nil, err
+	}
+	data := []byte(assembled)
+	parsed, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(parsed.HardenRounds) != len(newRounds) {
+		return nil, fmt.Errorf("%w: hardening round count changed during save", ErrMalformedMarkdown)
+	}
+	for i, r := range newRounds {
+		if parsed.HardenRounds[i].ID != fallback(r.ID, "round") {
+			return nil, fmt.Errorf("%w: hardening round identity changed during save", ErrMalformedMarkdown)
+		}
+	}
+	return data, nil
 }
 
 type documentSections struct {
