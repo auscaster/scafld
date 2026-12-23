@@ -36,6 +36,12 @@ func (s Store) root() string {
 
 // CreateDraft writes model as a new draft spec and returns its path.
 func (s Store) CreateDraft(ctx context.Context, model spec.Model) (string, error) {
+	if model.Size == "" {
+		model.Size = "medium"
+	}
+	if model.RiskLevel == "" {
+		model.RiskLevel = "medium"
+	}
 	path := filepath.Join(s.root(), ".scafld", "specs", "drafts", model.TaskID+".md")
 	if _, err := os.Stat(path); err == nil {
 		return "", fmt.Errorf("%w: %s", ErrSpecExists, path)

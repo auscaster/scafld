@@ -332,9 +332,13 @@ func writeFinalizeReadyTask(t *testing.T, taskID string) string {
 	if err := os.WriteFile(path, markdown.Render(model), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	loaded, _, err := (markdown.Store{Root: root}).Load(context.Background(), taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ledger := session.New(model.TaskID, "now").
 		WithEntry(session.Entry{Type: "review_override", Status: "accepted", Provider: "human", Reason: "operator reviewed the acceptance evidence"}).
-		WithEntry(session.Entry{Type: "review", Status: review.VerdictPass, Provider: "human"})
+		WithEntry(session.Entry{Type: "review", Status: review.VerdictPass, Provider: "human", ReviewedSpec: spec.ContractDigest(loaded)})
 	if err := (jsonstore.SessionStore{Root: root}).Save(context.Background(), ledger); err != nil {
 		t.Fatal(err)
 	}

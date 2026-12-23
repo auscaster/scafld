@@ -1094,10 +1094,12 @@ func TestArchivePreservesPhaseAndMultilineReview(t *testing.T) {
 
 func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	m := fixtureModel()
+	m.Size = ""
+	m.RiskLevel = ""
 	source := strings.Replace(string(Render(m)), "## Phase 1:", "## Phase 01:", 1)
 	c := m.Phases[0].Acceptance[0]
 	source = strings.Replace(source, "Profile: standard", "", 1)
-	source = strings.Replace(source, "Dependencies: none", `Dependencies: "API\napproval"`, 1)
+	source = strings.Replace(source, "Dependencies: none", `Dependencies: "none\n"`, 1)
 	source = strings.Replace(source, " - "+c.Title+"\n", " -\n", 1)
 	source = strings.Replace(source, "Command: `"+c.Command+"`", `Command: "true\ntrue"`, 1)
 	before, err := Parse([]byte(source))
@@ -1126,7 +1128,7 @@ func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(archived.Review.Normalizations, next.Review.Normalizations) || len(archived.Phases[0].Dependencies) != 1 || spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].ID != next.Review.Findings[0].ID || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
+	if !reflect.DeepEqual(archived.Review.Normalizations, next.Review.Normalizations) || !reflect.DeepEqual(archived.Phases[0].Dependencies, []string{"none"}) || spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].ID != next.Review.Findings[0].ID || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
 		t.Fatal("archive lost contract or review evidence")
 	}
 }

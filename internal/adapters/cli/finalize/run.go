@@ -207,6 +207,9 @@ func compose(ctx context.Context, req Request) (map[string]any, error) {
 	}
 	if authority.Valid && authority.HasReceipt {
 		if err := verifyRecoveryContract(req.TaskID, model, hasSpec, ledger, authority.Receipt.Body); err != nil {
+			if errors.Is(err, errUnboundOperator) && authority.Completed {
+				return readPublishedOperatorReceipt(ctx, root, sessionStore, specStore, authority.Receipt)
+			}
 			return nil, err
 		}
 		return finalizeWithArchive(ctx, root, req.TaskID, sessionStore, specStore, model, hasSpec, appfinalize.Output{
@@ -448,6 +451,41 @@ func deriveGateScope(ctx context.Context, diffs baseDiffPathser, model spec.Mode
 	return scope, nil
 }
 
+var errUnboundOperator = errors.New("the original human review did not record a contract digest")
+
+// A pre-binding operator approval cannot authorize any publication. Only
+// return an existing trusted result, without moving a file or updating latest.
+func readPublishedOperatorReceipt(ctx context.Context, root string, sessions jsonstore.SessionStore, specs markdown.Store, env receipt.Envelope) (map[string]any, error) {
+	id := env.Body.TaskID
+	release, err := sessions.Lock(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	ledger, err := sessions.Load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	terminal := reviewgate.TerminalAuthority(ledger)
+	if !terminal.Valid || !terminal.HasReceipt || !reflect.DeepEqual(terminal.Receipt, env) || ledger.LedgerHead != env.Body.LedgerHead {
+		return nil, errUnboundOperator
+	}
+	source, path, err := specs.Load(ctx, id)
+	if err != nil || source.TaskID != id || source.Status != spec.StatusCompleted || !specs.IsArchived(path) || specFingerprint(source, env.Body.Scope) != env.Body.SpecFingerprint {
+		return nil, errUnboundOperator
+	}
+	file := filepath.Join(root, ".scafld", "receipts", id+".json")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, errUnboundOperator
+	}
+	existing, err := receipt.DecodeEnvelope(data)
+	if err != nil || !reflect.DeepEqual(existing, env) {
+		return nil, errUnboundOperator
+	}
+	return map[string]any{"ok": true, "command": publicCommand, "tool": publicCommand, "task_id": id, "verdict": env.Body.Verdict, "spec_archived": true, "receipt": &env, "receipt_path": file, "task_receipt_path": file, "ledger_head": env.Body.LedgerHead, "independence": env.Body.Independence}, nil
+}
+
 // Check the signed scope and the original reviewed contract independently.
 // An absent hand-authored spec may only replay its own synthetic model.
 func verifyRecoveryContract(taskID string, model spec.Model, hasSpec bool, ledger session.Session, body receipt.Body) error {
@@ -464,6 +502,9 @@ func verifyRecoveryContract(taskID string, model spec.Model, hasSpec bool, ledge
 		if entry.Type == "review" {
 			reviewed = entry
 		}
+	}
+	if hasSpec && reviewed.Status == review.VerdictPass && reviewed.Provider == "human" && body.Reviewer.Provider == "human" && reviewed.ReviewedSpec == "" {
+		return errUnboundOperator
 	}
 	if hasSpec || reviewed.Type != "" {
 		if reviewed.Status != review.VerdictPass || reviewed.ReviewedSpec != spec.ContractDigest(model) || reviewed.Provider != body.Reviewer.Provider {

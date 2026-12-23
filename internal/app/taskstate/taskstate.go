@@ -43,7 +43,10 @@ func Current(ctx context.Context, specs SpecLister) ([]spec.Record, error) {
 // ReadyForFinalize returns current review tasks with a valid accepted review.
 // A task is not selected merely because it is in the review phase: pending or
 // failed review work must remain visible to an explicitly addressed command.
-func ReadyForFinalize(ctx context.Context, specs SpecLister, sessions SessionLoader) ([]spec.Record, error) {
+func ReadyForFinalize(ctx context.Context, specs interface {
+	SpecLister
+	Load(context.Context, string) (spec.Model, string, error)
+}, sessions SessionLoader) ([]spec.Record, error) {
 	current, err := Current(ctx, specs)
 	if err != nil {
 		return nil, err
@@ -57,7 +60,11 @@ func ReadyForFinalize(ctx context.Context, specs SpecLister, sessions SessionLoa
 		if err != nil {
 			continue
 		}
-		if reviewgate.CurrentReviewGate(ledger).Valid {
+		model, _, err := specs.Load(ctx, record.TaskID)
+		if err != nil || model.TaskID != record.TaskID || model.Status != spec.StatusReview {
+			continue
+		}
+		if reviewgate.Project(ledger, model, reviewgate.Options{}).Kind == reviewgate.KindReviewPassed {
 			ready = append(ready, record)
 		}
 	}

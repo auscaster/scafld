@@ -16,6 +16,10 @@ type fakeSpecs struct {
 
 func (f fakeSpecs) List(context.Context) ([]spec.Record, error) { return f.records, f.err }
 
+func (f fakeSpecs) Load(_ context.Context, id string) (spec.Model, string, error) {
+	return spec.Model{TaskID: id, Status: spec.StatusReview}, "", nil
+}
+
 type fakeSessions struct {
 	ledgers map[string]session.Session
 }
@@ -47,15 +51,18 @@ func TestCurrentExcludesTerminalSpecs(t *testing.T) {
 func TestReadyForFinalizeRequiresPassingReviewEvidence(t *testing.T) {
 	t.Parallel()
 
+	legacy := session.New("unbound", "now").
+		WithEntry(session.Entry{Type: "review_override", Status: "accepted", Provider: "human", Reason: "operator checked"}).
+		WithEntry(session.Entry{Type: "review", Status: "pass", Provider: "human"})
 	passing := session.New("ready", "now").
 		WithEntry(session.Entry{Type: "review_override", Status: "accepted", Provider: "human", Reason: "operator reviewed the acceptance evidence"}).
-		WithEntry(session.Entry{Type: "review", Status: "pass", Provider: "human"})
+		WithEntry(session.Entry{Type: "review", Status: "pass", Provider: "human", ReviewedSpec: spec.ContractDigest(spec.Model{TaskID: "ready", Status: spec.StatusReview})})
 	failing := session.New("blocked", "now").WithEntry(session.Entry{Type: "review", Status: "fail", Provider: "codex"})
 	got, err := ReadyForFinalize(context.Background(), fakeSpecs{records: []spec.Record{
 		{TaskID: "blocked", Status: spec.StatusReview},
-		{TaskID: "ready", Status: spec.StatusReview},
+		{TaskID: "ready", Status: spec.StatusReview}, {TaskID: "unbound", Status: spec.StatusReview},
 		{TaskID: "draft", Status: spec.StatusDraft},
-	}}, fakeSessions{ledgers: map[string]session.Session{"ready": passing, "blocked": failing}})
+	}}, fakeSessions{ledgers: map[string]session.Session{"ready": passing, "blocked": failing, "unbound": legacy}})
 	if err != nil {
 		t.Fatal(err)
 	}

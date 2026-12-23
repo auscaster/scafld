@@ -46,7 +46,7 @@ func Render(model spec.Model) []byte {
 		number := phaseDisplayNumber(phase, index)
 		fmt.Fprintf(&b, "## Phase %d: %s\n\n", number, fallback(phase.Name, phase.ID))
 		fmt.Fprintf(&b, "Status: %s\n", fieldValue(fallback(phase.Status, "pending")))
-		fmt.Fprintf(&b, "Dependencies: %s\n\n", fieldValue(fallback(strings.Join(phase.Dependencies, ", "), "none")))
+		fmt.Fprintf(&b, "Dependencies: %s\n\n", csvValue(phase.Dependencies))
 		if phase.Objective != "" {
 			fmt.Fprintf(&b, "Objective: %s\n\n", fieldValue(phase.Objective))
 		}
@@ -104,8 +104,12 @@ func writeFrontMatter(b *strings.Builder, model spec.Model) {
 	fmt.Fprintf(b, "updated: '%s'\n", model.Updated)
 	fmt.Fprintf(b, "status: %s\n", fallback(string(model.Status), "draft"))
 	fmt.Fprintf(b, "harden_status: %s\n", fallback(string(model.HardenStatus), "not_run"))
-	fmt.Fprintf(b, "size: %s\n", fallback(string(model.Size), "medium"))
-	fmt.Fprintf(b, "risk_level: %s\n", fallback(string(model.RiskLevel), "medium"))
+	if model.Size != "" {
+		fmt.Fprintf(b, "size: %s\n", string(model.Size))
+	}
+	if model.RiskLevel != "" {
+		fmt.Fprintf(b, "risk_level: %s\n", string(model.RiskLevel))
+	}
 	fmt.Fprintf(b, "---\n\n")
 }
 
@@ -170,7 +174,7 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 		fmt.Fprintf(b, "Output: %s\n", fieldValue(review.OutputFormat))
 	}
 	if len(review.Normalizations) > 0 {
-		fmt.Fprintf(b, "Normalizations: %s\n", fieldValue(strings.Join(review.Normalizations, ", ")))
+		fmt.Fprintf(b, "Normalizations: %s\n", csvValue(review.Normalizations))
 	}
 	if review.Summary != "" {
 		fmt.Fprintf(b, "Summary: %s\n", fieldValue(review.Summary))
@@ -235,6 +239,18 @@ func renderReview(b *strings.Builder, review spec.ReviewState) {
 		}
 	}
 	fmt.Fprintf(b, "\n")
+}
+
+func csvValue(items []string) string {
+	if len(items) == 0 {
+		return "none"
+	}
+	joined := strings.Join(items, ", ")
+	// splitCSV reserves a bare "none" for absence and ignores empty items.
+	if joined == "none" {
+		return "none,"
+	}
+	return fieldValue(joined)
 }
 
 func codeValue(value string) string {
