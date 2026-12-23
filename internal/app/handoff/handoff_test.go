@@ -218,7 +218,7 @@ func TestHandoffUsesRepairNextAfterFailedReviewAttempt(t *testing.T) {
 
 	ledger := session.New("task", "2026-05-05T00:00:00Z")
 	ledger = ledger.WithEntry(session.Entry{Type: "review", Status: corereview.VerdictPass, Output: corereview.EncodeDossier(corereview.Dossier{Verdict: corereview.VerdictPass, Mode: corereview.ModeDiscover, Summary: "clean", AttackLog: []corereview.AttackLogEntry{{Target: "diff", Attack: "scan", Result: "clean"}}})})
-	ledger = ledger.WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "review provider failed", Path: "/tmp/provider-packet-repair-review-attempt.json"})
+	ledger = ledger.WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "review provider failed", ReviewBudget: &corereview.Budget{MinAttackAngles: 1}, Path: "/tmp/provider-packet-repair-review-attempt.json"})
 	out, err := Run(context.Background(), fakeSpecStore{model: spec.Model{
 		TaskID: "task",
 		Title:  "Task",
@@ -524,5 +524,17 @@ func TestHandoffCompletedFlagsInvalidCompletionAuthority(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("handoff missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestLegacyAttemptHandoffRequestsFreshReview(t *testing.T) {
+	t.Parallel()
+	ledger := session.New("task", "2026-05-05T00:00:00Z").WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "review provider failed", Path: "/tmp/provider-packet-repair-review-attempt.json"})
+	out, err := Run(context.Background(), fakeSpecStore{model: spec.Model{TaskID: "task", Title: "test", Status: spec.StatusReview}}, fakeSessionStore{ledger: ledger}, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "--repair-packet") || !strings.Contains(out, "rerunning external review") {
+		t.Fatal("handoff suggested a repair without the original limits")
 	}
 }

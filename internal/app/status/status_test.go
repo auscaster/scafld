@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -264,7 +265,7 @@ func TestStatusReviewAttemptFailureCreatesRepairContract(t *testing.T) {
 
 	ledger := session.New("task", "2026-05-05T00:00:00Z")
 	ledger = ledger.WithEntry(session.Entry{Type: "review", Status: corereview.VerdictPass, Output: corereview.EncodeDossier(corereview.Dossier{Verdict: corereview.VerdictPass, Mode: corereview.ModeDiscover, Summary: "clean", AttackLog: []corereview.AttackLogEntry{{Target: "diff", Attack: "scan", Result: "clean"}}})})
-	ledger = ledger.WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "review provider failed: invalid dossier", Path: "/tmp/provider-packet-repair-review-attempt.json"})
+	ledger = ledger.WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "review provider failed: invalid dossier", ReviewBudget: &corereview.Budget{MinAttackAngles: 1}, Path: "/tmp/provider-packet-repair-review-attempt.json"})
 	out, err := Run(context.Background(), fakeSpecStore{model: spec.Model{
 		TaskID: "task",
 		Status: spec.StatusReview,
@@ -754,5 +755,17 @@ func TestStatusCompletedFlagsMissingCompletionAuthority(t *testing.T) {
 	}
 	if out.Completion == nil || out.Completion.Status != "invalid" || out.Completion.Reason != "latest review gate has not passed" || out.Completion.Actual != "latest review verdict fail" {
 		t.Fatalf("completion authority = %+v", out.Completion)
+	}
+}
+
+func TestLegacyAttemptNeedsFreshReview(t *testing.T) {
+	t.Parallel()
+	ledger := session.New("task", "2026-05-05T00:00:00Z").WithEntry(session.Entry{Type: "review_attempt", Status: "failed", Reason: "review provider failed", Path: "/tmp/provider-packet-repair-review-attempt.json"})
+	out, err := Run(context.Background(), fakeSpecStore{model: spec.Model{TaskID: "task", Status: spec.StatusReview}}, fakeSessionStore{ledger: ledger}, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Repair == nil || out.Repair.RepairAction != nil || out.NextAction.RepairAction != nil || out.NextAction.Action != "fix_review_provider_output" || !strings.Contains(strings.Join(out.Repair.Blockers, " "), "rerun external review") {
+		t.Fatalf("misleading legacy recovery: %+v", out)
 	}
 }

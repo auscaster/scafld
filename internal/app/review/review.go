@@ -96,6 +96,7 @@ type Input struct {
 	Contract                agentcontract.Contract
 	MaxFindings             int
 	MinAttackAngles         int
+	UseConfiguredMinimum    bool // An explicit operator minimum always wins.
 	ReviewDepth             string
 	RerunPolicy             string
 	ForceReview             bool
@@ -181,8 +182,15 @@ func RunWithInput(ctx context.Context, specs SpecStore, sessions SessionStore, w
 	baselineScoped := scopeProjection.Baseline
 	taskChanges := scopeProjection.TaskChanges
 	scopeDrift := scopeProjection.AmbientDrift
-	mode := reviewMode(ctx, sessions, model.TaskID, input)
-	knownFindings := knownFindingsForMode(ctx, sessions, model.TaskID, mode)
+	mode, knownFindings, err := reviewTargets(ledger, input)
+	if err != nil {
+		return Output{}, fmt.Errorf("assemble review context: %w", err)
+	}
+	// Scope the configured discovery floor to the work being verified.
+	// Use this same limit in the prompt, validation and recorded budget.
+	if input.UseConfiguredMinimum && len(knownFindings) > 0 {
+		input.MinAttackAngles = min(input.MinAttackAngles, len(knownFindings))
+	}
 	if err := appendReviewStage(ctx, sessions, model.TaskID, "scope_resolution", "completed", reviewScopeStageReason(scope, taskChanges, scopeDrift, mode), clock.Now()); err != nil {
 		return Output{}, err
 	}
@@ -407,6 +415,10 @@ func runRepairedReviewPacket(ctx context.Context, specs SpecStore, sessions Sess
 		return Output{}, reviewRepairPacketGateError(model, errors.New("latest review attempt is not a failed provider packet"), state.Evidence, "latest review_attempt failed with a repair artifact", fallbackString(state.Actual, string(state.Kind)), []string{"run scafld handoff " + model.TaskID + " to inspect the current review gate"})
 	}
 	attempt := state.LatestAttempt
+	if attempt.Entry.ReviewBudget == nil {
+		err := errors.New("failed attempt has no recorded review budget")
+		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "original review budget", err.Error(), []string{"run a fresh independent review"})
+	}
 	packet, err := packetrepair.Load(packetPath, packetrepair.Identity{TaskID: model.TaskID, Gate: "review", AttemptID: attempt.AttemptID})
 	if err != nil {
 		action := packetrepair.ReviewAction(model.TaskID, packetPath)
@@ -421,6 +433,10 @@ func runRepairedReviewPacket(ctx context.Context, specs SpecStore, sessions Sess
 		err := fmt.Errorf("%w: mode %q does not match failed attempt mode %q", review.ErrInvalidDossier, dossier.Mode, attempt.Mode)
 		action := packetrepair.ReviewAction(model.TaskID, packetPath)
 		return Output{}, reviewRepairPacketGateErrorWithAction(model, err, []string{packetPath}, "ReviewDossier mode matches failed provider attempt", err.Error(), []string{"repair the ReviewDossier mode in " + packetPath}, &action)
+	}
+	dossier = applyRequestedBudget(dossier, *attempt.Entry.ReviewBudget)
+	if err := validateRequestedBudget(dossier); err != nil {
+		return Output{}, reviewRepairPacketGateError(model, err, []string{packetPath}, "provider packet within the original review budget", err.Error(), []string{"run a fresh independent review if the original response did not satisfy the requested limits"})
 	}
 	if err := ensureRepairAttemptStillCurrent(ctx, workspace, model, attempt); err != nil {
 		return Output{}, err
@@ -620,6 +636,8 @@ func startReviewAttempt(ctx context.Context, sessions SessionStore, model spec.M
 		ReviewedDiff:   seal.reviewedDiff,
 		ReviewedSpec:   spec.ContractDigest(model),
 	})
+	budget := reviewBudget(input, 0, 0)
+	attemptEntry.ReviewBudget = &budget
 	if hasMaterial {
 		attemptEntry.ReviewedScope = append([]string(nil), material.Scope...)
 		attemptEntry.ReviewedMaterialDigest = material.Digest

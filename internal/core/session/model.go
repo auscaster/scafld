@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/receipt"
+	"github.com/nilstate/scafld/v2/internal/core/review"
 )
 
 const (
@@ -69,6 +70,8 @@ type Entry struct {
 	ReviewedSpec            string   `json:"reviewed_spec,omitempty"`
 	ReviewedScope           []string `json:"reviewed_scope,omitempty"`
 	ReviewedMaterialDigest  string   `json:"reviewed_material_digest,omitempty"`
+
+	ReviewBudget *review.Budget `json:"review_budget,omitempty"`
 }
 
 // StateRecord is the replayed state for a criterion or phase.

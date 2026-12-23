@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/nilstate/scafld/v2/internal/core/reviewcontext"
@@ -119,6 +120,35 @@ type Finding struct {
 	ReviewPass       string        `json:"review_pass,omitempty"`
 	Status           FindingStatus `json:"status,omitempty"`
 	Summary          string        `json:"summary,omitempty"`
+}
+
+// EvidenceText uses Go string escapes without the surrounding quotes.
+// Escape backslashes even on one line so a literal \n stays distinguishable.
+func EvidenceText(text string) string {
+	quoted := strconv.Quote(text)
+	return quoted[1 : len(quoted)-1]
+}
+
+// WriteDetails renders the same accepted evidence for the repair author and verifier.
+func (f Finding) WriteDetails(b *strings.Builder) {
+	if f.Location != nil && f.Location.Path != "" {
+		path := EvidenceText(f.Location.Path)
+		if f.Location.Line > 0 {
+			path += fmt.Sprintf(":%d", f.Location.Line)
+		}
+		fmt.Fprintf(b, "  - Location: `%s`\n", path)
+	}
+	for _, field := range []struct{ label, value string }{
+		{"Category", f.Category}, {"Confidence", string(f.Confidence)},
+		{"Status", string(f.Status)}, {"Review pass", f.ReviewPass},
+		{"Recorded blocking flag", strconv.FormatBool(f.BlocksCompletion)},
+		{"Evidence", f.Evidence}, {"Impact", f.Impact}, {"Reproducer", f.Reproducer},
+		{"Suggested fix", f.SuggestedFix}, {"Validation", f.Validation}, {"Related spec", f.RelatedSpec},
+	} {
+		if field.value != "" {
+			fmt.Fprintf(b, "  - %s: %s\n", field.label, EvidenceText(field.value))
+		}
+	}
 }
 
 // AttackLogEntry records one bounded attack angle the reviewer attempted.

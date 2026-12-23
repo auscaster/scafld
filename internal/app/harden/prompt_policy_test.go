@@ -22,8 +22,8 @@ func TestProviderInstructionChallengesRightToExistWithoutFiller(t *testing.T) {
 		"bespoke test for every surface",
 		"Per-surface implementation correctness belongs to build evidence and review",
 		"right to exist",
-		"as many real spec issues",
-		"do not pad the dossier",
+		"what fails without the change", "original blockers and direct effects",
+		"Do not pad the dossier",
 		"weak or speculative observations",
 	} {
 		if !strings.Contains(body, want) {

@@ -676,8 +676,8 @@ func TestReviewProviderPacketRepairArtifactCanBeAcceptedWithoutProviderRerun(t *
 			},
 		}
 	}), fakeClock{}, Input{
-		TaskID:        taskID,
-		ProviderName:  "claude",
+		TaskID:          taskID,
+		MinAttackAngles: 2, MaxFindings: 1, ProviderName: "claude",
 		ProviderModel: "claude-test",
 	})
 	if err == nil {
@@ -718,6 +718,23 @@ func TestReviewProviderPacketRepairArtifactCanBeAcceptedWithoutProviderRerun(t *
 	repaired.Provider = ""
 	repaired.Model = ""
 	repaired.OutputFormat = ""
+	// A corrected packet cannot lower the originating request's minimum,
+	// even when the retry supplies no limits.
+	for _, packet := range []corereview.Dossier{repaired, overBudgetFindings()} {
+		artifact.RepairedPacket = json.RawMessage(corereview.EncodeDossier(packet))
+		bad, err := packetrepair.Encode(artifact)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(repairPath, bad, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), nil, fakeClock{}, Input{TaskID: taskID, RepairPacketPath: repairPath})
+		if err == nil || !strings.Contains(err.Error(), "requested at") {
+			t.Fatalf("expected original budget rejection, got %v", err)
+		}
+	}
+	repaired = passingDossierWithAttackCount(2)
 	artifact.RepairedPacket = json.RawMessage(corereview.EncodeDossier(repaired))
 	encoded, err := packetrepair.Encode(artifact)
 	if err != nil {
@@ -734,7 +751,7 @@ func TestReviewProviderPacketRepairArtifactCanBeAcceptedWithoutProviderRerun(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Verdict != corereview.VerdictPass || out.Provider != "claude" || out.Model != "claude-test" || out.OutputFormat != "provider_packet_repair" {
+	if out.Budget.MinAttackAngles != 2 || out.Budget.MaxFindings != 1 || out.Verdict != corereview.VerdictPass || out.Provider != "claude" || out.Model != "claude-test" || out.OutputFormat != "provider_packet_repair" {
 		t.Fatalf("output = %+v", out)
 	}
 	accepted := latestReviewAttemptEntry(t, sessions.ledger, "accepted")
@@ -1791,6 +1808,118 @@ func TestWorkspaceMutationsDetectsAddModifyAndDelete(t *testing.T) {
 	for _, want := range []string{"added added", "changed modified", "removed removed"} {
 		if !strings.Contains(strings.Join(mutated, "\n"), want) {
 			t.Fatalf("mutations missing %q: %+v", want, mutated)
+		}
+	}
+}
+
+func TestRepairTargetsReplaceDiscoveryWork(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name                 string
+		explicit, regression bool
+		required             int
+	}{
+		{"one repro", false, false, 1}, {"real regression", false, true, 1}, {"explicit minimum", true, false, 6},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prior := blockingDossier("f1", "lost update")
+			prior.Findings[0].Reproducer = "Read, commit X, retry."
+			prior.Findings[0].SuggestedFix = "Use the current revision."
+			prior.Findings[0].RelatedSpec = "Protect newer decisions."
+			sessions := &fakeSessions{ledger: session.New("task", "now").
+				WithEntry(session.Entry{Type: "review", Status: corereview.VerdictFail, ReviewPacket: corereview.EncodeDossier(prior)}).
+				WithEntry(session.Entry{Type: "build", Status: string(spec.StatusReview), Reason: "repair"})}
+			specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}
+			packet := passingDossierWithMode(corereview.ModeVerify)
+			if tt.regression {
+				packet = blockingDossier("f2", "the new retry loses a newer write")
+				packet.Mode = corereview.ModeVerify
+				packet.Findings[0].Reproducer = "Retry after the repair overwrites a concurrent commit."
+				packet.Findings[0].RelatedSpec = "Protect newer decisions."
+			}
+			packet.Budget.MinAttackAngles = 1
+			provider := &promptProvider{packet: packet}
+			out, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), provider, fakeClock{}, Input{TaskID: "task", MinAttackAngles: 6, MaxFindings: 12, UseConfiguredMinimum: !tt.explicit})
+			if tt.explicit {
+				if err == nil || !strings.Contains(err.Error(), "requested at least 6") {
+					t.Fatalf("explicit minimum lost: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Budget.MinAttackAngles != tt.required || out.Mode != corereview.ModeVerify || out.Verdict != packet.Verdict {
+				t.Fatalf("unexpected outcome: %+v", out)
+			}
+			if tt.regression && (len(out.Findings) != 1 || !corereview.BlocksCompletion(out.Findings[0])) {
+				t.Fatal("lost blocking regression")
+			}
+			for _, piece := range []string{"Read, commit X, retry.", "Use the current revision.", "Protect newer decisions.", "test blocker impact", "Minimum attack angles: 1", "Stop after", "repair introduced"} {
+				if !strings.Contains(provider.req.Prompt, piece) {
+					t.Errorf("missing %q", piece)
+				}
+			}
+			for _, piece := range []string{"as many real defects", "keep attacking", "complete distinct meaningful attacks"} {
+				if strings.Contains(provider.req.Prompt, piece) {
+					t.Errorf("discovery pressure leaked into verification: %q", piece)
+				}
+			}
+			for _, section := range provider.req.Context.Sections {
+				if (section.Key == "known_findings" || section.Key == "review_request") && !section.Required {
+					t.Errorf("optional %s", section.Key)
+				}
+			}
+		})
+	}
+}
+
+func TestVerificationCannotDropOriginalReproducerToFitContext(t *testing.T) {
+	t.Parallel()
+	prior := blockingDossier("previous", "lost update")
+	prior.Findings[0].Reproducer = strings.Repeat("user reproducer ", 5000)
+	sessions := &fakeSessions{ledger: session.New("task", "now").
+		WithEntry(session.Entry{Type: "review", Status: corereview.VerdictFail, Output: corereview.EncodeDossier(prior)}).
+		WithEntry(session.Entry{Type: "build", Status: string(spec.StatusReview), Reason: "repair"})}
+	specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview}}
+	provider := providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
+		t.Fatal("provider started without required repair evidence")
+		return corereview.Dossier{}, nil
+	})
+	_, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), provider, fakeClock{}, Input{TaskID: "task", ContextMaxBytes: 256, RequiredContextMaxBytes: 32768})
+	if !errors.Is(err, reviewcontext.ErrRequiredContextTooLarge) || len(entriesOfType(sessions.ledger, "review_attempt")) > 0 {
+		t.Fatalf("missing preflight: %v", err)
+	}
+}
+
+func overBudgetFindings() corereview.Dossier {
+	d := blockingDossier("a", "first")
+	d.Findings = append(d.Findings, blockingDossier("b", "second").Findings[0])
+	d.Budget.ActualFindings = 2
+	d.AttackLog = attackLogEntries(2)
+	d.Budget.ActualAttackAngles = 2
+	return d
+}
+
+func TestVerifyWithoutRepairAndUnreadableBlockers(t *testing.T) {
+	t.Parallel()
+	request := reviewRequestBody(corereview.ModeVerify, false, 6, 4, "standard", "verify")
+	if !strings.Contains(request, "verify the approved scope") || !strings.Contains(request, "Minimum attack angles: 4") || strings.Contains(request, "repair introduced") || strings.Contains(request, `\n`) {
+		t.Fatal(request)
+	}
+	bad := session.New("task", "now").WithEntry(session.Entry{Type: "review", Status: corereview.VerdictFail, ReviewPacket: "broken", Output: corereview.EncodeDossier(blockingDossier("x", "lost"))}).WithEntry(session.Entry{Type: "build", Status: string(spec.StatusReview), Reason: "repair"})
+	sessions := &fakeSessions{ledger: bad}
+	specs := &fakeSpecs{model: spec.Model{TaskID: "task", Title: "test", Status: spec.StatusReview}}
+	_, err := RunWithInput(context.Background(), specs, sessions, cleanWorkspace(), providerFunc(func(context.Context, corereview.Request) (corereview.Dossier, error) {
+		t.Fatal("reviewer received missing evidence")
+		return corereview.Dossier{}, nil
+	}), fakeClock{}, Input{TaskID: "task"})
+	if err == nil {
+		t.Fatal("accepted unreadable repair evidence")
+	}
+	for _, entry := range sessions.ledger.Entries {
+		if entry.Type == "review_attempt" {
+			t.Fatal("started provider attempt without evidence")
 		}
 	}
 }

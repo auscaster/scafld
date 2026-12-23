@@ -166,7 +166,7 @@ func Project(ledger session.Session, model spec.Model, opts Options) State {
 			if state.Authority.HasDossier {
 				state.Dossier = state.Authority.Dossier
 				state.HasDossier = true
-			} else if dossier, ok := corereview.DecodeDossier(firstNonBlank(state.Authority.ReviewEntry.ReviewPacket, state.Authority.ReviewEntry.Output)); ok {
+			} else if dossier, ok := ReviewDossier(state.Authority.ReviewEntry); ok {
 				state.Dossier = dossier
 				state.HasDossier = true
 			}
@@ -356,7 +356,7 @@ foundRepair:
 		entry := ledger.Entries[i]
 		switch entry.Type {
 		case "review":
-			dossier, ok := corereview.DecodeDossier(firstNonBlank(entry.ReviewPacket, entry.Output))
+			dossier, ok := ReviewDossier(entry)
 			return reviewRepairWindow{RepairEntry: repairEntry, ReviewEntry: entry, Dossier: dossier, HasDossier: ok}, true
 		case "approval", session.EntryWorkspaceBaseline, "fail", "cancel", "complete":
 			return reviewRepairWindow{}, false
@@ -520,6 +520,7 @@ func closeAttemptEntry(attempt Attempt, status string, reason string, diagnostic
 		LeaseExpiresAt:         formatTime(attempt.LeaseExpiresAt),
 		ReviewMode:             string(attempt.Mode),
 		ReviewPassCount:        attempt.PassCount,
+		ReviewBudget:           attempt.Entry.ReviewBudget,
 		ReviewedHead:           attempt.ReviewedHead,
 		ReviewedDirty:          attempt.ReviewedDirty,
 		ReviewedDiff:           attempt.ReviewedDiff,
@@ -590,12 +591,17 @@ func staleReviewAuthority(model spec.Model, authority Authority, opts Options) (
 	return "", "", "", false
 }
 
+// ReviewDossier reads the recorded packet, falling back to output for older entries.
+func ReviewDossier(entry session.Entry) (corereview.Dossier, bool) {
+	return corereview.DecodeDossier(firstNonBlank(entry.ReviewPacket, entry.Output))
+}
+
 func latestVisibleReview(ledger session.Session) (session.Entry, corereview.Dossier, bool, bool) {
 	for i := len(ledger.Entries) - 1; i >= 0; i-- {
 		entry := ledger.Entries[i]
 		switch entry.Type {
 		case "review":
-			dossier, ok := corereview.DecodeDossier(firstNonBlank(entry.ReviewPacket, entry.Output))
+			dossier, ok := ReviewDossier(entry)
 			return entry, dossier, true, ok
 		case EntryReviewAttempt:
 			continue

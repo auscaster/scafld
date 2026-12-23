@@ -599,17 +599,6 @@ func hardenGateName(state hardengate.State) string {
 	}
 }
 
-func reviewRepairAction(taskID string, state reviewgate.State) (gate.RepairAction, bool) {
-	path := strings.TrimSpace(state.LatestAttempt.DiagnosticPath)
-	if path == "" && len(state.Evidence) > 0 {
-		path = strings.TrimSpace(state.Evidence[0])
-	}
-	if !packetrepair.LooksLikeArtifactPath("review", path) {
-		return gate.RepairAction{}, false
-	}
-	return packetrepair.ReviewAction(taskID, path), true
-}
-
 func hardenRepairAction(model spec.Model, state hardengate.State) (gate.RepairAction, bool) {
 	if state.Kind != hardengate.KindError || !state.HasRound {
 		return gate.RepairAction{}, false
@@ -649,7 +638,7 @@ func repairContract(model spec.Model, ledger session.Session, state reviewgate.S
 				Blockers: []string{fallback(state.Reason, "latest review attempt failed")},
 				Next:     "scafld handoff " + model.TaskID,
 			}
-			if action, ok := reviewRepairAction(model.TaskID, state); ok {
+			if action, ok := packetrepair.ReviewAttemptAction(model.TaskID, state); ok {
 				failure.Blockers = append(failure.Blockers, packetrepair.Blockers(action)...)
 				failure.RepairAction = &action
 			} else {

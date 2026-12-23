@@ -37,6 +37,7 @@ func BuildInput(opts InputOptions, selected Selection) appreview.Input {
 		RequiredContextMaxBytes: selected.RequiredContextMaxBytes,
 		Contract:                selected.Contract,
 		MaxFindings:             PositiveOrDefault(PositiveInt(opts.MaxFindings), selected.Dossier.MaxFindings),
+		UseConfiguredMinimum:    PositiveInt(opts.MinAttackAngles) == 0,
 		MinAttackAngles:         PositiveOrDefault(PositiveInt(opts.MinAttackAngles), selected.Dossier.MinAttackAngles),
 		ReviewDepth:             FirstNonEmpty(opts.ReviewDepth, selected.Dossier.ReviewDepth),
 		RerunPolicy:             selected.Dossier.RerunPolicy,
