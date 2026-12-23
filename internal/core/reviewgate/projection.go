@@ -54,6 +54,10 @@ type WorkspaceSeal struct {
 
 // Options configures review gate projection.
 type Options struct {
+	// LegacyComplete is reserved for the ledger-only complete command.
+	// It cannot authorize a new receipt or suppress a fresh review.
+	LegacyComplete bool
+
 	Now              time.Time
 	AttemptLease     time.Duration
 	WorkspaceSeal    WorkspaceSeal
@@ -532,7 +536,7 @@ func staleReviewAuthority(model spec.Model, authority Authority, opts Options) (
 	recordedSpec := strings.TrimSpace(authority.ReviewEntry.ReviewedSpec)
 	// Older operator decisions can still complete a legacy ledger. The
 	// finalizer requires a bound contract before signing a new receipt.
-	if authority.HumanReviewed && recordedSpec == "" {
+	if opts.LegacyComplete && authority.HumanReviewed && recordedSpec == "" {
 		return "", "", "", false
 	}
 	if recordedSpec == "" {

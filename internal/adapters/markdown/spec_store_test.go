@@ -1097,6 +1097,7 @@ func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	source := strings.Replace(string(Render(m)), "## Phase 1:", "## Phase 01:", 1)
 	c := m.Phases[0].Acceptance[0]
 	source = strings.Replace(source, "Profile: standard", "", 1)
+	source = strings.Replace(source, "Dependencies: none", `Dependencies: "API\napproval"`, 1)
 	source = strings.Replace(source, " - "+c.Title+"\n", " -\n", 1)
 	source = strings.Replace(source, "Command: `"+c.Command+"`", `Command: "true\ntrue"`, 1)
 	before, err := Parse([]byte(source))
@@ -1114,6 +1115,7 @@ func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	next.Status = spec.StatusCompleted
 	next.Phases[0].Acceptance[0].Status = "pass"
 	next.Phases[0].Status = "completed"
+	next.Review.Normalizations = []string{"checked\n## Planning Log\ncontinued"}
 	next.Review.AttackLog = []corereview.AttackLogEntry{{Target: "phase", Attack: "proof", Result: corereview.AttackResultClean, Notes: "OK\n## Planning Log\nMore text"}}
 	next.Review.Findings = []corereview.Finding{{ID: "first\n## Planning Log\nlast`", Summary: "Read only", Evidence: "A\n## Planning Log", Impact: "B\n## Review"}}
 	got, err := updateSpecMarkdown([]byte(source), before, next)
@@ -1124,7 +1126,7 @@ func TestCompletedProjectionKeepsOriginalAcceptanceContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].ID != next.Review.Findings[0].ID || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
+	if !reflect.DeepEqual(archived.Review.Normalizations, next.Review.Normalizations) || len(archived.Phases[0].Dependencies) != 1 || spec.ContractDigest(before) != spec.ContractDigest(archived) || len(archived.Review.Findings) != 1 || archived.Review.Findings[0].ID != next.Review.Findings[0].ID || archived.Review.Findings[0].Evidence != next.Review.Findings[0].Evidence {
 		t.Fatal("archive lost contract or review evidence")
 	}
 }

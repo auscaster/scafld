@@ -230,9 +230,6 @@ func compose(ctx context.Context, req Request) (map[string]any, error) {
 	if !authority.Valid || !authority.HasDossier && authority.ReviewEntry.Provider != "human" {
 		return nil, errors.New("finalize review gate passed without usable accepted review evidence")
 	}
-	if authority.HumanReviewed && strings.TrimSpace(authority.ReviewEntry.ReviewedSpec) == "" {
-		return nil, errors.New("audited review predates contract binding: review the current source before finalization")
-	}
 	reviewSnapshot, err := (gateSnapshotter{git: gitAdapter}).Snapshot(ctx, appfinalize.SnapshotInput{Scope: scope, BaseRef: baseRef})
 	if err != nil {
 		return nil, fmt.Errorf("snapshot accepted review scope: %w", err)

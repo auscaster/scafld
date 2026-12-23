@@ -18,13 +18,13 @@ func Render(model spec.Model) []byte {
 	fmt.Fprintf(&b, "# %s\n\n", fallback(model.Title, model.TaskID))
 	fmt.Fprintf(&b, "## Current State\n\n")
 	fmt.Fprintf(&b, "Status: %s\n", fallback(string(model.Status), "draft"))
-	fmt.Fprintf(&b, "Current phase: %s\n", fallback(model.CurrentState.CurrentPhase, "none"))
-	fmt.Fprintf(&b, "Next: %s\n", fallback(model.CurrentState.Next, "approve"))
+	fmt.Fprintf(&b, "Current phase: %s\n", fieldValue(fallback(model.CurrentState.CurrentPhase, "none")))
+	fmt.Fprintf(&b, "Next: %s\n", fieldValue(fallback(model.CurrentState.Next, "approve")))
 	fmt.Fprintf(&b, "Reason: %s\n", fieldValue(fallback(model.CurrentState.Reason, "new task spec")))
 	fmt.Fprintf(&b, "Blockers: %s\n", fieldValue(fallback(model.CurrentState.Blockers, "none")))
-	fmt.Fprintf(&b, "Allowed follow-up command: `%s`\n", fallback(model.CurrentState.AllowedFollowUp, "scafld status "+model.TaskID))
+	fmt.Fprintf(&b, "Allowed follow-up command: %s\n", codeValue(fallback(model.CurrentState.AllowedFollowUp, "scafld status "+model.TaskID)))
 	fmt.Fprintf(&b, "Latest runner update: %s\n", fieldValue(fallback(model.CurrentState.LatestRunnerUpdate, "none")))
-	fmt.Fprintf(&b, "Review gate: %s\n\n", fallback(model.CurrentState.ReviewGate, "not_started"))
+	fmt.Fprintf(&b, "Review gate: %s\n\n", fieldValue(fallback(model.CurrentState.ReviewGate, "not_started")))
 	fmt.Fprintf(&b, "## Summary\n\n%s\n\n", fallback(model.Summary, "No summary yet."))
 	renderContext(&b, model.Context)
 	renderStringList(&b, "Objectives", model.Objectives)
@@ -45,8 +45,8 @@ func Render(model spec.Model) []byte {
 	for index, phase := range model.Phases {
 		number := phaseDisplayNumber(phase, index)
 		fmt.Fprintf(&b, "## Phase %d: %s\n\n", number, fallback(phase.Name, phase.ID))
-		fmt.Fprintf(&b, "Status: %s\n", fallback(phase.Status, "pending"))
-		fmt.Fprintf(&b, "Dependencies: %s\n\n", fallback(strings.Join(phase.Dependencies, ", "), "none"))
+		fmt.Fprintf(&b, "Status: %s\n", fieldValue(fallback(phase.Status, "pending")))
+		fmt.Fprintf(&b, "Dependencies: %s\n\n", fieldValue(fallback(strings.Join(phase.Dependencies, ", "), "none")))
 		if phase.Objective != "" {
 			fmt.Fprintf(&b, "Objective: %s\n\n", fieldValue(phase.Objective))
 		}
@@ -73,10 +73,10 @@ func Render(model spec.Model) []byte {
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			fmt.Fprintf(&b, "- %s: %s\n", key, model.Metadata[key])
+			fmt.Fprintf(&b, "- %s: %s\n", key, fieldValue(model.Metadata[key]))
 		}
 	}
-	fmt.Fprintf(&b, "\n## Origin\n\nCreated by: %s\nSource: %s\n\n", fallback(model.Origin.CreatedBy, "scafld"), fallback(model.Origin.Source, "plan"))
+	fmt.Fprintf(&b, "\n## Origin\n\nCreated by: %s\nSource: %s\n\n", fieldValue(fallback(model.Origin.CreatedBy, "scafld")), fieldValue(fallback(model.Origin.Source, "plan")))
 	fmt.Fprintf(&b, "## Harden Rounds\n\n")
 	if len(model.HardenRounds) == 0 {
 		fmt.Fprintf(&b, "- none\n")
@@ -121,7 +121,7 @@ func renderContext(b *strings.Builder, context spec.Context) {
 	}
 	fmt.Fprintf(b, "## Context\n\n")
 	if context.CWD != "" {
-		fmt.Fprintf(b, "CWD: `%s`\n\n", context.CWD)
+		fmt.Fprintf(b, "CWD: %s\n\n", codeValue(context.CWD))
 	}
 	renderContextList(b, "Packages", context.Packages)
 	renderContextList(b, "Files impacted", context.FilesImpacted)
@@ -155,22 +155,22 @@ func renderRisks(b *strings.Builder, risks []spec.Risk) {
 }
 
 func renderReview(b *strings.Builder, review spec.ReviewState) {
-	fmt.Fprintf(b, "## Review\n\nStatus: %s\nVerdict: %s\n", fallback(review.Status, "not_started"), fallback(review.Verdict, "none"))
+	fmt.Fprintf(b, "## Review\n\nStatus: %s\nVerdict: %s\n", fieldValue(fallback(review.Status, "not_started")), fieldValue(fallback(review.Verdict, "none")))
 	if review.Mode != "" {
 		fmt.Fprintf(b, "Mode: %s\n", review.Mode)
 	}
 	if review.Provider != "" {
 		if review.Model != "" {
-			fmt.Fprintf(b, "Provider: %s:%s\n", review.Provider, fieldValue(review.Model))
+			fmt.Fprintf(b, "Provider: %s\n", fieldValue(review.Provider+":"+review.Model))
 		} else {
-			fmt.Fprintf(b, "Provider: %s\n", review.Provider)
+			fmt.Fprintf(b, "Provider: %s\n", fieldValue(review.Provider))
 		}
 	}
 	if review.OutputFormat != "" {
 		fmt.Fprintf(b, "Output: %s\n", fieldValue(review.OutputFormat))
 	}
 	if len(review.Normalizations) > 0 {
-		fmt.Fprintf(b, "Normalizations: %s\n", strings.Join(review.Normalizations, ", "))
+		fmt.Fprintf(b, "Normalizations: %s\n", fieldValue(strings.Join(review.Normalizations, ", ")))
 	}
 	if review.Summary != "" {
 		fmt.Fprintf(b, "Summary: %s\n", fieldValue(review.Summary))
@@ -346,7 +346,7 @@ func renderCriteria(b *strings.Builder, criteria []spec.Criterion) {
 			fmt.Fprintf(b, "  - Command: %s\n", codeValue(c.Command))
 		}
 		fmt.Fprintf(b, "  - Expected kind: `%s`\n", string(expectedKindForRender(c)))
-		fmt.Fprintf(b, "  - Status: %s\n", fallback(c.Status, "pending"))
+		fmt.Fprintf(b, "  - Status: %s\n", fieldValue(fallback(c.Status, "pending")))
 		if c.Evidence != "" {
 			fmt.Fprintf(b, "  - Evidence: %s\n", fieldValue(c.Evidence))
 		}

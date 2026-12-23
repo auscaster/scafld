@@ -264,3 +264,13 @@ func TestProjectCompletedUsesTerminalAuthority(t *testing.T) {
 		t.Fatalf("completed state = %+v", state)
 	}
 }
+
+func TestUnboundOperatorDecisionNeedsReviewBeforeSigning(t *testing.T) {
+	t.Parallel()
+	model := spec.Model{TaskID: "task", Title: "Original", Status: spec.StatusReview}
+	ledger := session.New("task", "now").WithEntry(session.Entry{Type: "review_override", Status: "accepted", Provider: "human", Reason: "operator checked the implementation"}).WithEntry(session.Entry{Type: "review", Status: corereview.VerdictPass, Provider: "human"})
+	state := Project(ledger, model, Options{})
+	if state.Kind != KindReviewStaleAfterSpec || !state.CanStartReview || state.Next != "scafld review task" {
+		t.Fatalf("unbound decision: %+v", state)
+	}
+}
