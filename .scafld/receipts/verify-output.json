@@ -1,0 +1,83 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "verify-output",
+    "session_id": "verify-output",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "6b2312512c3d64294643d6659262a895487209a0",
+    "base_commit": "6b2312512c3d64294643d6659262a895487209a0",
+    "head_commit": "63a38394893b3b8305b20c6c590a14356aef2d7e",
+    "scope": [
+      "docs/cli-reference.md",
+      "internal/adapters/cli/verify/verify.go",
+      "internal/adapters/cli/verify/verify_test.go"
+    ],
+    "tree_sha": "c6333ee37b46ec035fdf92e2defee86977adf13b",
+    "file_digests": {
+      "docs/cli-reference.md": "e61fb3c1139b71ae037afc1d42ec6242d0c67bcf9dabe45ce1ca2073dc56e180",
+      "internal/adapters/cli/verify/verify.go": "15b3ab8fa95dda32d72a07a39c790d0f0a3ad2b0e7ea3e83c61840a0fe9aa02d",
+      "internal/adapters/cli/verify/verify_test.go": "49bdf23512ce04dee4248ca804e4dab12aefaf2797a249fae10b1ea26680cb54"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "docs/cli-reference.md",
+        "sha256": "e61fb3c1139b71ae037afc1d42ec6242d0c67bcf9dabe45ce1ca2073dc56e180"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/verify/verify.go",
+        "sha256": "15b3ab8fa95dda32d72a07a39c790d0f0a3ad2b0e7ea3e83c61840a0fe9aa02d"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/verify/verify_test.go",
+        "sha256": "49bdf23512ce04dee4248ca804e4dab12aefaf2797a249fae10b1ea26680cb54"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "verify-output"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "17b2430ad0b3bf2761f0b43d21f75bc2579131705c95d9296fd1b2a65a1ac234",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/adapters/cli/verify ./internal/adapters/cli ./internal/app/verify",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "031e069becf4a4c0ad2e1911bb7dbae8d0c34c670e8c7195d0a03ac00d37afdd"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "docs/cli-reference.md",
+        "internal/adapters/cli/verify/verify.go",
+        "internal/adapters/cli/verify/verify_test.go"
+      ]
+    },
+    "ledger_head": "1b8d8db3d6fed139315eebebaabdc725b679ed8b283a78daf11e5ade9fb083a0",
+    "minted_at": "2026-12-23T10:44:34Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "fj2+VaQokJKRgn7tNLAVzHXQcDcXWTrFLPXjfRQkCqWztwI4dqCueKe/eNvFxh7NEEfe0F5cMBILt/nUALlKCA=="
+  }
+}

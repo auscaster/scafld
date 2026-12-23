@@ -553,6 +553,13 @@ trusting the host that minted it:
 - re-runs the acceptance criteria recorded in the receipt.
 - enforces `verify.min_independence` from `.scafld/config.yaml`.
 
+With `--json`, verification writes one `verify` envelope to stdout. For a
+successful receipt check, `result.passed` is true and `result.mode` is
+`full` or `material_only`. A wiring report has mode `self_check` and omits
+`passed`. Input errors exit 2 and verification failures exit 3. Both have
+`ok: false` and carry the reason in `error.message`. To require full
+verification, check the exit code, command, mode and positive verdict.
+
 The receipt path falls back to `SCAFLD_RECEIPT_PATH` and then
 `verify.receipt_path` from config. The trusted-keys path falls back to
 `SCAFLD_TRUSTED_KEYS` and then `verify.trusted_keys_path`. Verify reads base

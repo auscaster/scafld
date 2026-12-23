@@ -10,15 +10,18 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/nilstate/scafld/v2/internal/adapters/cli/output"
 	configadapter "github.com/nilstate/scafld/v2/internal/adapters/config"
 	"github.com/nilstate/scafld/v2/internal/adapters/corebundle"
 	"github.com/nilstate/scafld/v2/internal/adapters/git"
 	"github.com/nilstate/scafld/v2/internal/adapters/process"
 	appacceptance "github.com/nilstate/scafld/v2/internal/app/acceptance"
+	"github.com/nilstate/scafld/v2/internal/app/envelope"
 	appverify "github.com/nilstate/scafld/v2/internal/app/verify"
 	"github.com/nilstate/scafld/v2/internal/core/execution"
 	"github.com/nilstate/scafld/v2/internal/core/receipt"
@@ -46,27 +49,71 @@ type Options struct {
 func Handler() func(context.Context, []string, io.Writer, io.Writer) int {
 	return func(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {
 		opts, err := Parse(args)
+		asJSON := opts.JSON || (err != nil && slices.Contains(args, "--json"))
+		failure := func(exit int, message string) int {
+			if asJSON {
+				return output.EncodeEnvelope(stdout, envelope.Envelope[any]{
+					Command: "verify",
+					Error:   &envelope.Error{Code: output.CodeName(exit), Message: message, ExitCode: exit},
+				}, exit)
+			}
+			prefix := "error"
+			if exit == 3 {
+				prefix = "verify failed"
+			}
+			fmt.Fprintf(stderr, "%s: %s\n", prefix, message)
+			return exit
+		}
 		if err != nil {
-			fmt.Fprintf(stderr, "error: %v\n", err)
-			return 2
+			return failure(2, err.Error())
 		}
 		if opts.SelfCheck {
 			report, err := SelfCheck(ctx, opts.Root)
 			if err != nil {
-				fmt.Fprintf(stderr, "error: %v\n", err)
-				return 2
+				return failure(2, err.Error())
+			}
+			if opts.JSON {
+				// Error details in the human diagnostics may contain private host paths.
+				signingStatus, _, _ := strings.Cut(report.SigningKeyStatus, ": ")
+				trustStatus, _, _ := strings.Cut(report.TrustedKeysStatus, ": ")
+				return output.EncodeEnvelope(stdout, envelope.Envelope[map[string]any]{
+					OK:      true,
+					Command: "verify",
+					Result: map[string]any{
+						"mode":                "self_check",
+						"policy":              report.Policy,
+						"workflow_installed":  report.WorkflowInstalled,
+						"workflow_path":       report.WorkflowPath,
+						"trusted_keys_path":   report.TrustedKeysPath,
+						"trusted_keys_status": trustStatus,
+						"signing_key_status":  signingStatus,
+						"key_lifecycle": map[string]int{
+							"active":  report.KeyLifecycle.Active,
+							"revoked": report.KeyLifecycle.Revoked,
+							"expired": report.KeyLifecycle.Expired,
+						},
+						"gap": report.Gap,
+					},
+				}, 0)
 			}
 			fmt.Fprint(stdout, RenderSelfCheck(report))
 			return 0
 		}
 		out, err := Run(ctx, opts)
 		if err != nil {
-			fmt.Fprintf(stderr, "error: %v\n", err)
-			return 2
+			return failure(2, err.Error())
 		}
 		if !out.Passed {
-			fmt.Fprintf(stderr, "verify failed: %s\n", out.Reason)
-			return 3
+			return failure(3, out.Reason)
+		}
+		if opts.JSON {
+			mode := "full"
+			if opts.MaterialOnly {
+				mode = "material_only"
+			}
+			return output.EncodeEnvelope(stdout, envelope.Envelope[map[string]any]{
+				OK: true, Command: "verify", Result: map[string]any{"mode": mode, "passed": out.Passed},
+			}, 0)
 		}
 		if out.Reason == "material verified" {
 			fmt.Fprintln(stdout, "verify material passed")
@@ -347,6 +394,17 @@ var acceptanceSecretEnvKeys = []string{
 	"GITHUB_TOKEN",
 }
 
+// A following option (including a global --root appended by a launcher)
+// cannot supply a missing value. Paths may otherwise begin with a hyphen.
+func verifyValue(value string) bool {
+	name, _, _ := strings.Cut(value, "=")
+	switch name {
+	case "--json", "--ci", "--self-check", "--material-only", "--target", "--material-ref", "--acceptance-root", "--root", "--trusted-keys":
+		return false
+	}
+	return strings.TrimSpace(value) != ""
+}
+
 // Parse parses verify command arguments.
 func Parse(args []string) (Options, error) {
 	var opts Options
@@ -362,7 +420,7 @@ func Parse(args []string) (Options, error) {
 		case arg == "--material-only":
 			opts.MaterialOnly = true
 		case arg == "--target":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--target requires a value")
 			}
 			opts.Target = args[i+1]
@@ -370,7 +428,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--target="):
 			opts.Target = strings.TrimPrefix(arg, "--target=")
 		case arg == "--material-ref":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--material-ref requires a value")
 			}
 			opts.MaterialRef = args[i+1]
@@ -378,7 +436,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--material-ref="):
 			opts.MaterialRef = strings.TrimPrefix(arg, "--material-ref=")
 		case arg == "--acceptance-root":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--acceptance-root requires a value")
 			}
 			opts.AcceptanceRoot = args[i+1]
@@ -386,7 +444,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--acceptance-root="):
 			opts.AcceptanceRoot = strings.TrimPrefix(arg, "--acceptance-root=")
 		case arg == "--root":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--root requires a value")
 			}
 			opts.Root = args[i+1]
@@ -394,7 +452,7 @@ func Parse(args []string) (Options, error) {
 		case strings.HasPrefix(arg, "--root="):
 			opts.Root = strings.TrimPrefix(arg, "--root=")
 		case arg == "--trusted-keys":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || !verifyValue(args[i+1]) {
 				return Options{}, errors.New("--trusted-keys requires a value")
 			}
 			opts.TrustedKeys = args[i+1]
