@@ -858,14 +858,18 @@ func TestFinalizeArchivesSpecAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	model, _, err = specs.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	store := jsonstore.SessionStore{Root: root}
 	env := validReceiptEnvelope(t, "archive-task")
 	out := appfinalize.Output{Verdict: review.VerdictPass, Receipt: &env}
 	now := env.Body.MintedAt
-	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, specPath, out, now); err != nil {
+	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, "", out, now); err != nil {
+	if _, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -889,6 +893,49 @@ func TestFinalizeArchivesSpecAndIsIdempotent(t *testing.T) {
 	}
 	if len(ledger.Entries) != 2 || ledger.Entries[0].Type != session.EntryReceipt || ledger.Entries[1].Type != "complete" {
 		t.Fatalf("idempotent finalization appended duplicate evidence: %+v", ledger.Entries)
+	}
+}
+
+func TestConcurrentSameReceiptArchivesExactlyOnce(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	ctx := context.Background()
+	specs := markdown.Store{Root: root}
+	model := spec.Model{TaskID: "archive-task", Title: "Archive Task", Summary: strings.Repeat("evidence", 16384), Status: spec.StatusReview}
+	source, err := specs.CreateDraft(ctx, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, _, err = specs.Load(ctx, model.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := jsonstore.SessionStore{Root: root}
+	env := validReceiptEnvelope(t, model.TaskID)
+	out := appfinalize.Output{Verdict: review.VerdictPass, Receipt: &env}
+	const callers = 12
+	start := make(chan struct{})
+	results := make(chan error, callers)
+	for range callers {
+		go func() {
+			<-start
+			_, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, env.Body.MintedAt)
+			results <- err
+		}()
+	}
+	close(start)
+	for range callers {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	archived, path, err := specs.Load(ctx, model.TaskID)
+	if err != nil || archived.Status != spec.StatusCompleted || archived.Summary != model.Summary || path == source {
+		t.Fatalf("archived spec at %q status=%s summary bytes=%d err=%v", path, archived.Status, len(archived.Summary), err)
+	}
+	ledger, err := store.Load(ctx, model.TaskID)
+	if err != nil || !ledger.LedgerValid || len(ledger.Entries) != 2 || ledger.Entries[0].Type != session.EntryReceipt || ledger.Entries[1].Type != "complete" {
+		t.Fatalf("invalid or duplicate receipt after concurrent finalization: %v", err)
 	}
 }
 
@@ -1218,4 +1265,37 @@ func validReceiptEnvelope(t *testing.T, taskID string) receipt.Envelope {
 	}
 	body.LedgerHead = session.NextLedgerHead(session.LedgerGenesisHead(), digest)
 	return receipt.Envelope{Body: body, Signature: receipt.DetachedSignature{Alg: receipt.SignatureAlgorithm, KeyID: "key", Sig: "sig"}}
+}
+
+func TestArchiveRejectsMissingOrReplacedContract(t *testing.T) {
+	t.Parallel()
+	for _, replaced := range []bool{false, true} {
+		root := t.TempDir()
+		ctx := context.Background()
+		store := jsonstore.SessionStore{Root: root}
+		specs := markdown.Store{Root: root}
+		model := spec.Model{TaskID: "archive-task", Title: "Original", Summary: "A completed task", Status: spec.StatusReview}
+		env := validReceiptEnvelope(t, model.TaskID)
+		out := appfinalize.Output{Verdict: review.VerdictPass, Receipt: &env}
+		if replaced {
+			other := model
+			other.Title = "Different"
+			if _, err := specs.CreateDraft(ctx, other); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := finalizeWithArchive(ctx, root, model.TaskID, store, specs, model, true, out, env.Body.MintedAt)
+		if err == nil {
+			t.Fatal("a missing or replaced contract cannot be archived")
+		}
+		if !replaced && !errors.Is(err, markdown.ErrSpecNotFound) {
+			t.Fatal(err)
+		}
+		if replaced {
+			current, _, err := specs.Load(ctx, model.TaskID)
+			if err != nil || current.Title != "Different" || current.Status == spec.StatusCompleted {
+				t.Fatalf("replaced contract changed: %+v %v", current, err)
+			}
+		}
+	}
 }

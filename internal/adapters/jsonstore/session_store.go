@@ -86,27 +86,41 @@ func (s SessionStore) List(ctx context.Context) ([]session.Session, error) {
 	return ledgers, nil
 }
 
+// Lock acquires the same task mutex and process lock used by ledger writes.
+// Hold it only for short, related projections. Never Save or Append while held.
+func (s SessionStore) Lock(ctx context.Context, taskID string) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	path := s.path(taskID)
+	releaseMutex, err := lockMutexContext(ctx, pathLock(path))
+	if err != nil {
+		return nil, err
+	}
+	releaseFile, err := lockSessionFile(ctx, path)
+	if err != nil {
+		releaseMutex()
+		return nil, err
+	}
+	release := func() {
+		releaseFile()
+		releaseMutex()
+	}
+	if err := ctx.Err(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
 // Save atomically replaces the session ledger.
 func (s SessionStore) Save(ctx context.Context, ledger session.Session) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	path := s.path(ledger.TaskID)
-	mutex := pathLock(path)
-	releaseMutex, err := lockMutexContext(ctx, mutex)
-	if err != nil {
-		return err
-	}
-	defer releaseMutex()
-	release, err := lockSessionFile(ctx, path)
+	release, err := s.Lock(ctx, ledger.TaskID)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return s.writeLocked(path, s.replay(ledger))
+	return s.writeLocked(s.path(ledger.TaskID), s.replay(ledger))
 }
 
 // Append appends one evidence entry and atomically writes the replayed ledger.
@@ -126,21 +140,12 @@ func (s SessionStore) AppendTransaction(ctx context.Context, taskID string, now 
 	if derive == nil {
 		return session.Session{}, errors.New("append transaction requires derive function")
 	}
-	path := s.path(taskID)
-	mutex := pathLock(path)
-	releaseMutex, err := lockMutexContext(ctx, mutex)
-	if err != nil {
-		return session.Session{}, err
-	}
-	defer releaseMutex()
-	release, err := lockSessionFile(ctx, path)
+	release, err := s.Lock(ctx, taskID)
 	if err != nil {
 		return session.Session{}, err
 	}
 	defer release()
-	if err := ctx.Err(); err != nil {
-		return session.Session{}, err
-	}
+	path := s.path(taskID)
 	ledger, err := s.loadRawUnlocked(path)
 	if err != nil {
 		if !errors.Is(err, ErrSessionNotFound) {

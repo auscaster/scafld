@@ -154,6 +154,17 @@ func TestConcurrentFinalizeKeepsOneReceipt(t *testing.T) {
 	if receipts != 1 {
 		t.Fatalf("receipt entries = %d, want 1: %+v", receipts, ledger.Entries)
 	}
+	archived, err := filepath.Glob(filepath.Join(root, ".scafld", "specs", "archive", "*", "race-finalize.md"))
+	if err != nil || len(archived) != 1 {
+		t.Fatalf("want one archive after concurrent finalization, got %v: %v", archived, err)
+	}
+	data, err := os.ReadFile(archived[0])
+	if err != nil || !bytes.Contains(data, []byte("status: completed\n")) || !bytes.Contains(data, []byte("Concurrent finalize")) {
+		t.Fatalf("archive missing or incomplete after concurrent finalization: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".scafld", "specs", "approved", "race-finalize.md")); !os.IsNotExist(err) {
+		t.Fatalf("expected approved spec to move to archive, got %v", err)
+	}
 }
 
 func writeFakeCodexReviewer(t *testing.T) string {

@@ -282,6 +282,9 @@ func (v Validation) Unwrap() error {
 	return ErrInvalidSpec
 }
 
+// ValidTaskID checks the identifier before using it to resolve task files.
+func ValidTaskID(id string) bool { return taskIDPattern.MatchString(id) }
+
 // Validate checks model shape and executable acceptance semantics.
 func Validate(model Model) Validation {
 	var errs []string
@@ -307,7 +310,7 @@ func validateModelFields(model Model) []string {
 	if model.Version != "2.0" {
 		errs = append(errs, "spec_version must be 2.0")
 	}
-	if !taskIDPattern.MatchString(model.TaskID) {
+	if !ValidTaskID(model.TaskID) {
 		errs = append(errs, "task_id must match [a-z][a-z0-9_-]*")
 	}
 	if strings.TrimSpace(model.Title) == "" {
