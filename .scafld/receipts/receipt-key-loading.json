@@ -1,0 +1,75 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "receipt-key-loading",
+    "session_id": "receipt-key-loading",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "64b365a684c4df5c4a57d03821871b35b03a6149",
+    "base_commit": "64b365a684c4df5c4a57d03821871b35b03a6149",
+    "head_commit": "ac5e23ee7850847a9a5571afbcf730cb01852212",
+    "scope": [
+      "internal/adapters/cli/cli_test.go",
+      "internal/adapters/trustcheck/checker.go"
+    ],
+    "tree_sha": "4e89119e1f32a7275a03e113dad53a04893c415a",
+    "file_digests": {
+      "internal/adapters/cli/cli_test.go": "4f855b306f79d854f2e83dfb1c7f57a8e3ac01ac1f25d097d264f43a411c10d6",
+      "internal/adapters/trustcheck/checker.go": "ac150d494e391f6bec113c2f06feb03efda938ff50d6b4eeb715959e63964c5d"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/cli_test.go",
+        "sha256": "4f855b306f79d854f2e83dfb1c7f57a8e3ac01ac1f25d097d264f43a411c10d6"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/trustcheck/checker.go",
+        "sha256": "ac150d494e391f6bec113c2f06feb03efda938ff50d6b4eeb715959e63964c5d"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "receipt-key-loading"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "2954b6e1252c0bf93a1569c0c09eb52f842f3a33829ab1d3a5ed2429ee378053",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/adapters/cli ./internal/adapters/trustcheck ./internal/core/session",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "d8fcb00fd1a7e70f66fd3e6167f206f8c3902177adab0e17c68604cc708b87b7"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "internal/adapters/cli/cli_test.go",
+        "internal/adapters/trustcheck/checker.go"
+      ]
+    },
+    "ledger_head": "7e74fcb43fb68db3b592f8464f2de1a80f3dc32d2a649bb2e5ef3973bdfa6d8b",
+    "minted_at": "2026-12-24T06:59:23Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "zNp5H2pkYlj3tFYUKmVHeNOSPZpo0P6ie1VlpavaOFZTF3Uh8P0I8zKVGWbxrvsC4wBk/BwYxh+W9Z0203BlBg=="
+  }
+}

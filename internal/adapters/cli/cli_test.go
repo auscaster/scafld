@@ -12,8 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nilstate/scafld/v2/internal/adapters/trustcheck"
 	"github.com/nilstate/scafld/v2/internal/core/gate"
+	"github.com/nilstate/scafld/v2/internal/core/receipt"
+	"github.com/nilstate/scafld/v2/internal/core/trust"
 )
 
 func TestRunHelpAndVersion(t *testing.T) {
@@ -285,7 +286,7 @@ func TestListDoesNotReadSessionLedgers(t *testing.T) {
 }
 
 func TestStoresWireSessionTrustChecker(t *testing.T) {
-	t.Parallel()
+	t.Setenv("SCAFLD_CONFIG_HOME", t.TempDir())
 
 	root := t.TempDir()
 	runCLI(t, []string{"init", "--root", root, "--no-agent-docs"})
@@ -298,29 +299,53 @@ func TestStoresWireSessionTrustChecker(t *testing.T) {
 	if err := os.WriteFile(defaultKeysPath, []byte("{bad json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(customKeysPath, keys, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(filepath.Join(root, ".scafld", "config.yaml"), []byte("verify:\n  trusted_keys_path: .scafld/custom-trusted-keys.json\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	_, sessions, code, err := stores(context.Background(), options{Root: root})
+	newChecker := func() func(receipt.Envelope) error {
+		t.Helper()
+		_, sessions, code, err := stores(context.Background(), options{Root: root})
+		if err != nil || code != ExitSuccess || sessions.TrustChecker == nil {
+			t.Fatalf("stores() failed to wire receipt trust, code %d, err %v", code, err)
+		}
+		return sessions.TrustChecker.CheckReceiptTrust
+	}
+	parsed, err := trust.ParseTrustedKeys(keys)
 	if err != nil {
-		t.Fatalf("stores() error = %v", err)
+		t.Fatal(err)
 	}
-	if code != ExitSuccess {
-		t.Fatalf("stores() code = %d, want %d", code, ExitSuccess)
+	var env receipt.Envelope
+	env.Signature.KeyID = parsed.Keys[0].KeyID
+	env.Body.MintedAt = "2026-01-01T00:00:00Z"
+
+	// Unsigned commands can construct their store before the trust file exists.
+	check := newChecker()
+	missing := newChecker()
+	if err := missing(env); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("receipt without trust file: got %v", err)
 	}
-	if sessions.TrustChecker == nil {
-		t.Fatal("stores() returned a session store without a receipt trust checker")
+	if err := os.WriteFile(customKeysPath, keys, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	checker, ok := sessions.TrustChecker.(trustcheck.Checker)
-	if !ok {
-		t.Fatalf("stores() trust checker type = %T, want trustcheck.Checker", sessions.TrustChecker)
+	if err := check(env); err != nil {
+		t.Fatalf("expected configured keys at first receipt check: %v", err)
 	}
-	if checker.LoadErr != nil {
-		t.Fatalf("stores() did not use configured trusted keys path: %v", checker.LoadErr)
+	if err := missing(env); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected consistent error within one replay: %v", err)
+	}
+	if err := os.WriteFile(customKeysPath, []byte("{bad json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(env); err != nil {
+		t.Fatalf("trust changed during replay: %v", err)
+	}
+	if err := newChecker()(env); err == nil {
+		t.Fatal("malformed keys accepted")
+	}
+	env.Signature.KeyID = "unknown"
+	if err := check(env); err == nil {
+		t.Fatal("unknown signer accepted")
 	}
 }
 

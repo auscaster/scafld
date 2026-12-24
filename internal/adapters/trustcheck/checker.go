@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/nilstate/scafld/v2/internal/core/receipt"
 	"github.com/nilstate/scafld/v2/internal/core/trust"
@@ -13,22 +14,19 @@ import (
 
 // Checker validates receipt signatures against trusted-key lifecycle metadata.
 type Checker struct {
-	Keys    trust.TrustedKeys
-	LoadErr error
+	load func() (trust.TrustedKeys, error)
 }
 
-// FromFile returns a checker for path. Read or parse failures are retained and
-// reported only if replay actually encounters a receipt entry.
+// FromFile defers all key I/O until replay encounters a receipt. All entries
+// checked through this store share the same key snapshot or load error.
 func FromFile(path string) Checker {
-	data, err := os.ReadFile(filepath.Clean(path))
-	if err != nil {
-		return Checker{LoadErr: fmt.Errorf("read trusted keys: %w", err)}
-	}
-	keys, err := trust.ParseTrustedKeys(data)
-	if err != nil {
-		return Checker{LoadErr: err}
-	}
-	return Checker{Keys: keys}
+	return Checker{load: sync.OnceValues(func() (trust.TrustedKeys, error) {
+		data, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			return trust.TrustedKeys{}, fmt.Errorf("read trusted keys: %w", err)
+		}
+		return trust.ParseTrustedKeys(data)
+	})}
 }
 
 // FromRoot resolves configuredPath below root unless it is absolute.
@@ -48,9 +46,13 @@ func FromRoot(root string, configuredPath string) Checker {
 
 // CheckReceiptTrust implements session.ReceiptTrustChecker.
 func (c Checker) CheckReceiptTrust(envelope receipt.Envelope) error {
-	if c.LoadErr != nil {
-		return c.LoadErr
+	if c.load == nil {
+		return fmt.Errorf("missing receipt trust source")
 	}
-	_, err := c.Keys.ActiveKeyAt(envelope.Signature.KeyID, envelope.Body.MintedAt)
+	keys, err := c.load()
+	if err != nil {
+		return err
+	}
+	_, err = keys.ActiveKeyAt(envelope.Signature.KeyID, envelope.Body.MintedAt)
 	return err
 }
