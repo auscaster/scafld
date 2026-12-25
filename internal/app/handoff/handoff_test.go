@@ -552,3 +552,20 @@ func TestInterruptedReviewRoutesWorkspaceRepair(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftHandoffRefreshesStaleFindings(t *testing.T) {
+	t.Parallel()
+	model := spec.Model{
+		TaskID: "task", Status: spec.StatusDraft, HardenStatus: spec.HardenNeedsRevision,
+		CurrentState: spec.CurrentState{AllowedFollowUp: "old operator decision"},
+	}
+	model.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: string(spec.HardenNeedsRevision), SpecDigest: spec.HardenContractDigest(model)}}
+	model.Summary = "revised"
+	text, err := Run(context.Background(), fakeSpecStore{model: model}, fakeSessionStore{}, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "\nNext: scafld harden task\n") {
+		t.Fatalf("stale handoff guidance: %s", text)
+	}
+}

@@ -1,0 +1,115 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "verify-hardening-guidance",
+    "session_id": "verify-hardening-guidance",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "6655658e178e667fe46c4c969f462efe289919fa",
+    "base_commit": "6655658e178e667fe46c4c969f462efe289919fa",
+    "head_commit": "c1c6dc924acfd96c7386f7e686211ec07a192678",
+    "scope": [
+      "docs/cli-reference.md",
+      "internal/app/handoff/handoff.go",
+      "internal/app/handoff/handoff_test.go",
+      "internal/app/status/status.go",
+      "internal/app/status/status_test.go",
+      "internal/core/hardengate/projection.go",
+      "internal/core/hardengate/projection_test.go"
+    ],
+    "tree_sha": "58847ba3912660636e3bf60d518ad95cab001afe",
+    "file_digests": {
+      "docs/cli-reference.md": "b3d8db220d9cc858a729e6ebbf079874042ddecae09ade93ec4f64c2da3be21b",
+      "internal/app/handoff/handoff.go": "be847ba4353e0a4d335b9b414d98ea9ffba54be77475038340202589c04eddbf",
+      "internal/app/handoff/handoff_test.go": "76339aca7f7254b4929652c6e4dc53152ba879b995354c9794fca33778aee431",
+      "internal/app/status/status.go": "bbe48d6f6bf740ff3ae64147f62d840015fd6df083e12e5b0c9f17d1064e722f",
+      "internal/app/status/status_test.go": "5d48791762727614960d750b3cca861831d194c428acdb1253c71667573152f1",
+      "internal/core/hardengate/projection.go": "1ac856dfd8b0c0217cfc002625a76788fdfce44dabf69f7d5e3150f61b731bea",
+      "internal/core/hardengate/projection_test.go": "d7f582b45f476513f9c10099c3474f67d25481d5ce96036a4b4b40342ed49a94"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "docs/cli-reference.md",
+        "sha256": "b3d8db220d9cc858a729e6ebbf079874042ddecae09ade93ec4f64c2da3be21b"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/handoff/handoff.go",
+        "sha256": "be847ba4353e0a4d335b9b414d98ea9ffba54be77475038340202589c04eddbf"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/handoff/handoff_test.go",
+        "sha256": "76339aca7f7254b4929652c6e4dc53152ba879b995354c9794fca33778aee431"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/status/status.go",
+        "sha256": "bbe48d6f6bf740ff3ae64147f62d840015fd6df083e12e5b0c9f17d1064e722f"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/status/status_test.go",
+        "sha256": "5d48791762727614960d750b3cca861831d194c428acdb1253c71667573152f1"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/hardengate/projection.go",
+        "sha256": "1ac856dfd8b0c0217cfc002625a76788fdfce44dabf69f7d5e3150f61b731bea"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/core/hardengate/projection_test.go",
+        "sha256": "d7f582b45f476513f9c10099c3474f67d25481d5ce96036a4b4b40342ed49a94"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "verify-hardening-guidance"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "0e7c4b63895132f56371ce3b6bc61e39d7f803d0e83204db27b5cada68d108d1",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/core/hardengate ./internal/app/status ./internal/app/handoff ./internal/app/harden ./internal/app/approve",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "2a8c0a9ef809ccf3fc55bbe9d0c29afe240597b3bb7e08e450d2b45313d7e506"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "docs/cli-reference.md",
+        "internal/app/handoff/handoff.go",
+        "internal/app/handoff/handoff_test.go",
+        "internal/app/status/status.go",
+        "internal/app/status/status_test.go",
+        "internal/core/hardengate/projection.go",
+        "internal/core/hardengate/projection_test.go"
+      ]
+    },
+    "ledger_head": "5f1ea67defa4b7f376998885db61ac4861454dd3a8c1936d966919ab45d7fbb7",
+    "minted_at": "2026-12-25T00:38:36Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "xzmiEcr54+eDc1Nk58QYUNTHl+RPT3+dQssQtWwLzgcftvhz2TLePJpbjp34LCBtSQc/lAvO1cCvQXzQOG7GBA=="
+  }
+}

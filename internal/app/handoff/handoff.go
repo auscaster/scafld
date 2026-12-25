@@ -10,6 +10,7 @@ import (
 	"github.com/nilstate/scafld/v2/internal/app/specsource"
 	"github.com/nilstate/scafld/v2/internal/core/acceptance"
 	corecompletion "github.com/nilstate/scafld/v2/internal/core/completion"
+	"github.com/nilstate/scafld/v2/internal/core/hardengate"
 	"github.com/nilstate/scafld/v2/internal/core/reconcile"
 	corereview "github.com/nilstate/scafld/v2/internal/core/review"
 	"github.com/nilstate/scafld/v2/internal/core/reviewcontext"
@@ -138,6 +139,11 @@ func firstWorkspace(workspaces []WorkspaceStatus) WorkspaceStatus {
 }
 
 func handoffNext(model spec.Model, state reviewgate.State, haveLedger bool) string {
+	if model.Status == spec.StatusDraft {
+		if projected := hardengate.Project(model); projected.Kind == hardengate.KindStaleAfterDraft {
+			return projected.Next
+		}
+	}
 	next := model.CurrentState.AllowedFollowUp
 	if haveLedger && model.Status == spec.StatusReview && state.Next != "" {
 		return state.Next

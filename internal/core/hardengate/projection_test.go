@@ -54,7 +54,7 @@ func TestProjectAllowsProviderAfterDraftRevision(t *testing.T) {
 	}}
 	model.Summary = "revised summary"
 	state := Project(model)
-	if state.Kind != KindNeedsOperatorDecision || state.ProviderRerunBlocked || !state.CanStartProvider {
+	if state.Kind != KindStaleAfterDraft || state.ProviderRerunBlocked || !state.CanStartProvider || !state.ApprovalReasonRequired || state.Next != HardenCommand(model.TaskID) || len(state.Evidence) == 0 {
 		t.Fatalf("state = %+v", state)
 	}
 }
