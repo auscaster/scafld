@@ -133,6 +133,43 @@ func TestStatusTreatsHardenNeedsRevisionAsOperatorDecision(t *testing.T) {
 	}
 }
 
+func TestStatusFollowsTheRevisedContractAfterFindings(t *testing.T) {
+	t.Parallel()
+	model := spec.Model{TaskID: "task", Status: spec.StatusDraft, HardenStatus: spec.HardenNeedsRevision,
+		CurrentState: spec.CurrentState{Reason: "old operator decision", AllowedFollowUp: "old guidance"}}
+	prior := spec.HardenContractDigest(model)
+	model.Summary = "corrected acceptance"
+	for _, tc := range []struct {
+		name, digest string
+		refresh      bool
+	}{
+		{"edited", prior, true},
+		{"same", spec.HardenContractDigest(model), false},
+		{"digestless", "", false},
+		{"invalid", strings.Repeat("x", len(prior)), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model.HardenRounds = []spec.HardenRound{{ID: "round-1", Status: string(spec.HardenNeedsRevision), SpecDigest: tc.digest}}
+			out, err := Run(context.Background(), fakeSpecStore{model: model}, fakeSessionStore{}, "task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := out.NextAction
+			if !tc.refresh {
+				if out.Gate != "harden_decision" || next.Action != "decide_harden_findings" || next.Role != "operator" {
+					t.Fatalf("expected operator decision: %+v", next)
+				}
+				return
+			}
+			if out.Gate != "harden" || next.Action != "refresh_hardening" || next.Role != "planner" ||
+				next.Command != "scafld harden task" || out.Next != next.Command || out.AllowedFollowUp != next.Command ||
+				next.Reason == model.CurrentState.Reason || next.Reason == "" {
+				t.Fatalf("expected current draft guidance, got %q, %+v", out.Gate, next)
+			}
+		})
+	}
+}
+
 func TestStatusTreatsStaleHardenPassAsRefreshDecision(t *testing.T) {
 	t.Parallel()
 

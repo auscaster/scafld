@@ -143,6 +143,16 @@ func projectRoundState(state State, model spec.Model, round spec.HardenRound) St
 		state.Reason = "hardening passed"
 		state.Next = ApproveCommand(model.TaskID)
 	case string(spec.HardenNeedsRevision):
+		// An edit permits a fresh check. It never resolves the old findings
+		// by itself. Missing or malformed evidence cannot establish an edit.
+		prior := strings.TrimSpace(round.SpecDigest)
+		if !state.SameDraft && digest != "" && len(prior) == len(digest) && strings.Trim(prior, "0123456789abcdef") == "" {
+			state.Kind = KindStaleAfterDraft
+			state.Reason = "draft contract changed since the latest harden findings"
+			state.Next = HardenCommand(model.TaskID)
+			state.ApprovalReasonRequired = true
+			return state
+		}
 		state.Kind = KindNeedsOperatorDecision
 		state.Reason = "hardening found draft findings requiring operator judgment"
 		state.Next = NeedsRevisionFollowUp(model.TaskID, true)

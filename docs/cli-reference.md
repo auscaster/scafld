@@ -161,7 +161,10 @@ round is the finding ledger for that exact draft digest; another provider pass
 is refused until the draft contract changes. It does not force approval to wait:
 the operator either edits the draft for real shape blockers and reruns harden,
 or approves with `scafld approve <task-id> --reason <reason>` when the finding
-is rejected as bookkeeping/advisory or overengineering. A same-revision passing
+is rejected as bookkeeping/advisory or overengineering. After a contract edit,
+`status --json` reports `refresh_hardening` when the latest finding round has a
+different recorded digest. The findings remain on record. An unchanged contract
+or an unusable digest keeps the operator decision. A same-revision passing
 round is a no-op and points to `scafld approve <task-id>`.
 Harden blocks on system shape, ownership, invariants, chokepoints, and adapter
 boundaries. It should not turn a settled shared invariant into a

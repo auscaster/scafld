@@ -448,7 +448,7 @@ func nextAction(model spec.Model, hardenState hardengate.State, repair *gate.Fai
 			}
 			return NextAction{Role: "operator", Action: "decide_harden_error", Command: command, Reason: fallback(model.CurrentState.Reason, hardenState.Reason)}
 		case hardengate.KindStaleAfterDraft:
-			return NextAction{Role: "planner", Action: "refresh_hardening", Command: command, Reason: fallback(model.CurrentState.Reason, hardenState.Reason)}
+			return NextAction{Role: "planner", Action: "refresh_hardening", Command: command, Reason: hardenState.Reason}
 		case hardengate.KindInvalid:
 			return NextAction{Role: "operator", Action: "repair_harden_state", Command: command, Reason: fallback(model.CurrentState.Reason, hardenState.Reason)}
 		}
