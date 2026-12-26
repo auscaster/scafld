@@ -8,7 +8,7 @@ import (
 func TestProviderInstructionChallengesRightToExistWithoutFiller(t *testing.T) {
 	t.Parallel()
 
-	body := hardenProviderInstructionBody()
+	body := hardenProviderInstructionBody(fixtureModel())
 	for _, want := range []string{
 		"canonical task input under review",
 		"not evidence that the proposed shape",
@@ -22,7 +22,7 @@ func TestProviderInstructionChallengesRightToExistWithoutFiller(t *testing.T) {
 		"bespoke test for every surface",
 		"Per-surface implementation correctness belongs to build evidence and review",
 		"right to exist",
-		"what fails without the change", "original blockers and direct effects",
+		"what fails without the change",
 		"Do not pad the dossier",
 		"weak or speculative observations",
 	} {

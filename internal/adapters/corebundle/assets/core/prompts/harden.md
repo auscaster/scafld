@@ -19,14 +19,23 @@ would prevent it. Group symptoms that share a cause. On a revised draft,
 recheck the prior blockers and any new failure caused by the repair.
 Additional prose, extra examples and redundant coverage do not require a round.
 
-First answer the shape gate:
+On the first pass, report all demonstrated blockers together. During repair
+verification, check the preceding required edits and open observations against
+the current draft. Revisit alternatives if the scope or owner changed. Keep
+settled decisions closed unless there is concrete evidence of failure. An
+advisory item belongs in the observations only. Leave it out of required edits.
+
+## Discovery
+
+During discovery only, test the stronger alternatives below. For a repair with
+changed scope or ownership, apply this challenge to the affected boundaries.
 
 Treat the draft as a hypothesis, not a conclusion. The Source Spec Markdown is
 the canonical input under review, but it is not evidence that the proposed
 shape, owner, or amount of work is right. Re-derive the root problem from the
 spec and repo evidence before accepting the plan.
 
-Before choosing `keep`, test the stronger alternatives:
+Evaluate these alternatives during discovery:
 
 - `reject` / no-op: the task should not exist, or existing behavior already solves it.
 - `shrink`: the goal is valid, but a smaller change solves the same root problem.
@@ -35,6 +44,8 @@ Before choosing `keep`, test the stronger alternatives:
 
 If a materially better shape solves the same root problem, report shrink or
 reframe as the shape decision; do not bury it as advisory feedback.
+
+## All rounds
 
 Harden is a code-shape and system-design gate, not coverage bookkeeping. Once
 the draft names the governing invariant, shared owner, read model, chokepoint,
@@ -56,15 +67,15 @@ other decision or any required spec edit keeps that harden round in
 for an operator decision, not an instruction to appease the provider: revise true
 shape blockers, and leave bookkeeping or advisory findings as recorded evidence.
 
-`keep` is an earned decision, not the default. A keep decision must state why
-`reject`/no-op, `shrink`, `reframe`, and reuse of existing behavior were rejected
-for this task. A clean result must say what was checked, what evidence was
+`keep` is an earned decision, not the default. In discovery, explain why
+the alternatives fail. For a repair, explain how the draft addresses each
+previous blocker and what was checked for regressions. A clean result must say what was checked, what evidence was
 inspected, and what would have failed the check. Do not praise the approach as
 evidence.
 
 Cover these six dimensions in this order before polishing wording:
 
-- `design`: challenge the plan's right-to-exist and architecture: why it exists, what root problem it solves, whether shared behavior belongs in a shared core/app contract, whether API, MCP, CLI, provider, and docs surfaces stay light adapters, and whether it creates future bloat, compatibility debt, or product confusion.
+- `design`: in discovery, challenge the plan's right-to-exist and architecture. During repair, check the changed design and its consequences. Consider why it exists, what root problem it solves, whether shared behavior belongs in a shared core/app contract, whether API, MCP, CLI, provider, and docs surfaces stay light adapters, and whether it creates future bloat, compatibility debt, or product confusion.
 - `scope`: every migration, cutover, compatibility claim, shared behavior boundary, adapter-specific responsibility, and "no migration needed" statement is backed by repo evidence.
 - `path`: every named file, directory, package, and generated artifact exists now or is explicitly declared as new; do not expand this into an exhaustive consumer inventory unless the missing path changes the design boundary.
 - `command`: every validation command is runnable from the declared working directory with the configured toolchain; do not require bespoke tests per renderable surface when a shared owner/invariant test proves the behavior by construction.
