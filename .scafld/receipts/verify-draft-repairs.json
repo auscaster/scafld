@@ -1,0 +1,107 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "verify-draft-repairs",
+    "session_id": "verify-draft-repairs",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "45fed518af3536a1c197fbdf39726cbddf9e7cdd",
+    "base_commit": "45fed518af3536a1c197fbdf39726cbddf9e7cdd",
+    "head_commit": "92ed7da0c2e0d3bd262380aa9a0de910b5528b75",
+    "scope": [
+      "docs/planning.md",
+      "internal/adapters/cli/harden/prompt_policy_test.go",
+      "internal/adapters/corebundle/assets/core/prompts/harden.md",
+      "internal/app/harden/context.go",
+      "internal/app/harden/harden_test.go",
+      "internal/app/harden/prompt_policy_test.go"
+    ],
+    "tree_sha": "bc6eebc0958f23cbcac86c188eba8cbb586e9ff8",
+    "file_digests": {
+      "docs/planning.md": "5dd7d1c2c1e01ea0197a804509289ae8a8c0a6aa34ce54a0e6f5a34a6d054004",
+      "internal/adapters/cli/harden/prompt_policy_test.go": "4ca03b01d0c15d638975919a4afc0e0a1139d791258edd22ba1288f2b1fc8e72",
+      "internal/adapters/corebundle/assets/core/prompts/harden.md": "042b043c6264f59e0cc3da882efc167b77a3eae880c2262127d0751251bf3933",
+      "internal/app/harden/context.go": "019f7a954a5e3e66fe4306137e4af6fac65c6af6e014fbb30f005f59e9447ddc",
+      "internal/app/harden/harden_test.go": "d882b2c89ca3c7765cc476447bc9cd04dd8395610cee65e87785a85be31750f1",
+      "internal/app/harden/prompt_policy_test.go": "be065cb45eee448baaca8d50ddc4dbf547df16d81d7e3866cc177c39a52e9823"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "docs/planning.md",
+        "sha256": "5dd7d1c2c1e01ea0197a804509289ae8a8c0a6aa34ce54a0e6f5a34a6d054004"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/cli/harden/prompt_policy_test.go",
+        "sha256": "4ca03b01d0c15d638975919a4afc0e0a1139d791258edd22ba1288f2b1fc8e72"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/corebundle/assets/core/prompts/harden.md",
+        "sha256": "042b043c6264f59e0cc3da882efc167b77a3eae880c2262127d0751251bf3933"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/context.go",
+        "sha256": "019f7a954a5e3e66fe4306137e4af6fac65c6af6e014fbb30f005f59e9447ddc"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/harden_test.go",
+        "sha256": "d882b2c89ca3c7765cc476447bc9cd04dd8395610cee65e87785a85be31750f1"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/prompt_policy_test.go",
+        "sha256": "be065cb45eee448baaca8d50ddc4dbf547df16d81d7e3866cc177c39a52e9823"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "verify-draft-repairs"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "84fec73baa77c9592e251ec399a5fed240f4c2ede8d30402a91a2a9aaf89252c",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test -count=1 ./internal/app/harden ./internal/core/hardengate ./internal/adapters/cli/harden ./internal/adapters/markdown",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "50e862551c49a89d05500ee1b827cc2b81b3784f12123ccbbb5f3fb9e95dec63"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "docs/planning.md",
+        "internal/adapters/cli/harden/prompt_policy_test.go",
+        "internal/adapters/corebundle/assets/core/prompts/harden.md",
+        "internal/app/harden/context.go",
+        "internal/app/harden/harden_test.go",
+        "internal/app/harden/prompt_policy_test.go"
+      ]
+    },
+    "ledger_head": "a89b65d6f00be09920a6a1892c3bfdd9668d177b3893a0a48a645f9c65af720f",
+    "minted_at": "2026-12-26T11:23:34Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "FgHXg3MWlce7sc477h+RHEfhczNnrrARI2c6kEBa/4P9CqV2hNGLxmuP2ZvzELiIZckztXRuqa+MFhkuV2qVDg=="
+  }
+}
