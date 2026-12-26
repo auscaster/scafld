@@ -61,11 +61,19 @@ func repairAgenda(model spec.Model) string {
 	if decision := strings.ToLower(strings.TrimSpace(prior.Shape.Decision)); decision != coreharden.DecisionKeep {
 		targets = append(targets, "shape "+decision)
 	}
+	for _, edit := range prior.Shape.RequiredSpecEdits {
+		if strings.TrimSpace(edit) == "" {
+			return ""
+		}
+	}
 	if n := len(prior.Shape.RequiredSpecEdits); n > 0 {
 		targets = append(targets, fmt.Sprintf("%d required edit(s)", n))
 	}
 	for i, o := range prior.Observations {
 		if coreharden.ObservationBlocksApproval(coreharden.Observation{Result: o.Result, Status: o.Status}) {
+			if !coreharden.ValidDimension(o.Dimension) || strings.TrimSpace(o.Anchor) == "" || strings.TrimSpace(o.Note) == "" {
+				return ""
+			}
 			targets = append(targets, fmt.Sprintf("observation %d", i+1))
 		}
 	}

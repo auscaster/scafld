@@ -1361,3 +1361,21 @@ Observations:
 		t.Error("stale pass narrowed a new check")
 	}
 }
+
+func TestIncompleteBlockerEvidenceRequiresDiscovery(t *testing.T) {
+	t.Parallel()
+	m := fixtureModel()
+	prior := spec.HardenRound{ID: "round-1", Status: string(spec.HardenNeedsRevision), SpecDigest: spec.HardenContractDigest(m), Shape: spec.HardenShape{Decision: "keep", RequiredSpecEdits: []string{"Guard writes."}}}
+	m.Summary += " Updated."
+	m.HardenRounds = []spec.HardenRound{prior, {ID: "round-2", Status: string(spec.HardenInProgress), SpecDigest: spec.HardenContractDigest(m)}}
+	for _, o := range []spec.HardenObservation{
+		{Dimension: "design", Result: "blocks", Status: "open", Anchor: "spec_gap:Summary", Note: "  "},
+		{Dimension: "design", Result: "blocks", Note: "Missing guard."},
+		{Result: "blocks", Note: "Missing guard.", Anchor: "spec_gap:Summary"},
+	} {
+		m.HardenRounds[0].Observations = []spec.HardenObservation{o}
+		if got := repairAgenda(m); got != "" {
+			t.Errorf("narrowed review with incomplete blocker %+v", o)
+		}
+	}
+}
