@@ -19,6 +19,12 @@ would prevent it. Group symptoms that share a cause. On a revised draft,
 recheck the prior blockers and any new failure caused by the repair.
 Additional prose, extra examples and redundant coverage do not require a round.
 
+On the first pass, report all demonstrated blockers together. During repair
+verification, check the preceding required edits and open observations against
+the current draft. Revisit alternatives if the scope or owner changed. Keep
+settled decisions closed unless there is concrete evidence of failure. An
+advisory item belongs in the observations only. Leave it out of required edits.
+
 First answer the shape gate:
 
 Treat the draft as a hypothesis, not a conclusion. The Source Spec Markdown is

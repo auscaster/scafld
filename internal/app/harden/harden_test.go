@@ -1294,3 +1294,70 @@ func fixtureModel() spec.Model {
 		CurrentState: spec.CurrentState{AllowedFollowUp: "scafld approve fixture-task"},
 	}
 }
+
+func TestRepairedDraftFocusesOnlyLatestOpenWork(t *testing.T) {
+	t.Parallel()
+	store := newMemorySpecStore(fixtureModel())
+	run := func(dossier coreharden.Dossier, want spec.HardenStatus) string {
+		t.Helper()
+		var prompt string
+		out, err := Run(context.Background(), store, fixedClock{}, Input{
+			TaskID: "fixture-task", Provider: fakeHardenProvider{dossier: dossier, capturePrompt: &prompt},
+		})
+		if err != nil || out.HardenStatus != want {
+			t.Fatalf("status %v, err %v", out.HardenStatus, err)
+		}
+		return prompt
+	}
+	d := passingHardenDossier()
+	d.Shape.RequiredSpecEdits = []string{"Remove the unguarded write."}
+	d.Observations[0] = coreharden.Observation{Dimension: "design", Result: coreharden.ResultBlocks, Anchor: "spec_gap:Summary", Note: "Write can bypass validation.", Status: "open"}
+	d.Observations[1] = coreharden.Observation{Dimension: "scope", Result: coreharden.ResultBlocks, Anchor: "spec_gap:Scope", Note: "Scope was unclear.", Status: "fixed"}
+	if p := run(d, spec.HardenNeedsRevision); !strings.Contains(p, "reject/no-op") || strings.Contains(p, "Repair verification") {
+		t.Fatal("expected discovery on first pass")
+	}
+	store.model.Summary += " Guard writes."
+	store.sourceMarkdown = []byte(`## Summary
+Guard writes.
+
+## Harden Rounds
+
+### round-1
+Required spec edits: Remove the unguarded write.
+Observations:
+- design
+  - Result: blocks
+  - Note: Write can bypass validation.
+  - Status: open
+- scope
+  - Result: blocks
+  - Note: Scope was unclear.
+  - Status: fixed
+`)
+	d2 := passingHardenDossier()
+	d2.Shape.Decision = coreharden.DecisionShrink
+	p := run(d2, spec.HardenNeedsRevision)
+	for _, want := range []string{"Repair verification", "entry 1", "1 required edit", "observation 1", "direct effects", "## Source Spec Markdown"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("missing %q in repair packet", want)
+		}
+	}
+	for _, text := range []string{d.Shape.RequiredSpecEdits[0], d.Observations[0].Note, d.Observations[1].Note} {
+		if strings.Count(p, text) != 1 {
+			t.Errorf("expected %q once in canonical history", text)
+		}
+	}
+	if strings.Contains(p, "observation 2") || strings.Contains(p, "reject/no-op") {
+		t.Error("reopened a closed observation or restarted discovery")
+	}
+	store.model.Summary += " Remove duplicate owner."
+	store.sourceMarkdown = append(store.sourceMarkdown, []byte("\n### round-2\nShape decision: shrink\n")...)
+	p = run(passingHardenDossier(), spec.HardenPassed)
+	if !strings.Contains(p, "Repair verification") || !strings.Contains(p, "entry 2") || !strings.Contains(p, "shrink") {
+		t.Error("lost the most recent shape-only blocker")
+	}
+	store.model.Summary += " Change scope again."
+	if p = run(passingHardenDossier(), spec.HardenPassed); strings.Contains(p, "Repair verification") {
+		t.Error("stale pass narrowed a new check")
+	}
+}

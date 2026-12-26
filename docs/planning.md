@@ -143,6 +143,13 @@ checks, shared framework changes, or explicit operator requests.
 
 When a spec is finished but you want to stress-test it before approval, run `scafld harden <task-id>`. This enters HARDEN MODE: the agent challenges design and scope first, then audits paths, commands, acceptance timing, and rollback or repair shape. The design challenge asks why the plan exists, what underlying product or system problem it solves, which shared core/app contract owns the behavior, and whether API/MCP/CLI/provider/docs surfaces stay light adapters instead of separate implementations. If a question can be answered by exploring the codebase, the agent should inspect the code instead of asking. Harden records findings as observations. Open `blocks`, non-keep shape decisions, and required spec edits keep that harden round in `needs_revision`; advisories remain recorded without forcing another round. Provider-backed harden refuses another same-revision pass until the draft contract changes, but approval remains an explicit operator decision: revise true shape blockers, or run `scafld approve <task-id> --reason <reason>` when a finding is rejected as bookkeeping/advisory or overengineering. Harden is not a coverage matrix: once the spec names the governing invariant, shared owner, read model, chokepoint, and boundary that make behavior apply by construction, per-surface correctness belongs to build evidence and review unless a missing surface breaks that design. When the contract is sharp enough to execute, run `scafld harden <task-id> --mark-passed`. The round is recorded in `harden_rounds` for audit.
 
+After a draft revision, hardening uses the previous round's unresolved
+observations, required edits and shape decision to direct verification. The
+reviewer sees the complete current spec with its history. The repair check
+covers the affected behavior and any demonstrated new failures. Changes to
+scope or ownership reopen the design question. An edit following a passing
+round starts a fresh assessment.
+
 Hardening is operator-driven. A draft with no harden round can be approved, but
 approving over incomplete, stale, failed, or `needs_revision` harden evidence
 requires `--reason` and records the decision as `overridden`. Run harden on
