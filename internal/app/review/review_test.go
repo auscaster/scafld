@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1466,6 +1467,48 @@ func TestReviewRejectsCanonicalSourceChangeBeforeProvider(t *testing.T) {
 	}
 }
 
+func TestLargeBaselineDoesNotCrowdOutDecisionEvidence(t *testing.T) {
+	t.Parallel()
+
+	model := spec.Model{TaskID: "task", Title: "Task", Status: spec.StatusReview,
+		Acceptance: spec.Acceptance{Criteria: []spec.Criterion{{ID: "ac1", Command: "go test ./...", ExpectedKind: "exit_code_zero", Status: "pass", Evidence: "proof-sentinel"}}}}
+	provider := &promptProvider{packet: passingDossier()}
+	specs := &fakeSpecs{model: model}
+	var baseline []string
+	for i := 0; i < 80; i++ {
+		baseline = append(baseline, fmt.Sprintf(" M old api/unchanged-%03d.go", i))
+	}
+	snapshot := append(baseline, " M app-hash api/handler.go")
+	work := &fakeWorkspace{snapshots: [][]string{snapshot, snapshot}}
+	ledger := session.New("task", "now").WithEntry(session.Entry{
+		Type: session.EntryWorkspaceBaseline, Status: "captured", Output: strings.Join(baseline, "\n"),
+	}).WithEntry(session.Entry{
+		ID: "entry-ac1", Type: "criterion", CriterionID: "ac1", Status: "pass",
+		Reason: "proof-sentinel", Command: "go test ./...", ExpectedKind: "exit_code_zero", CriterionType: "command",
+	})
+	_, err := RunWithInput(context.Background(), specs, &fakeSessions{ledger: ledger}, work, provider, fakeClock{}, Input{
+		TaskID: "task", ReviewScope: []string{"api"}, ContextMaxBytes: 2048,
+		Contract: testContract(t, agentcontract.RoleReview, "Check the behavior."),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := provider.req.Prompt
+	last := -1
+	for _, part := range []string{
+		"\n## Provider Instruction\n", "\n## Review Request\n", "\n## Review Contract\n",
+		"\n## Source Spec Markdown\n", "\n## Task Changes Since Approval Baseline\n", "api/handler.go",
+		"\n## Acceptance Evidence\n", "proof-sentinel", "\n## Workspace Baseline Before Review\n",
+		"[truncated:", "\n## Review Output Contract\n",
+	} {
+		pos := strings.Index(prompt, part)
+		if pos <= last {
+			t.Fatalf("missing or misplaced %q", part)
+		}
+		last = pos
+	}
+}
+
 func TestReviewContextBuildIsStable(t *testing.T) {
 	t.Parallel()
 
@@ -1520,6 +1563,9 @@ func TestReviewModeSelection(t *testing.T) {
 	}
 	if out.Mode != corereview.ModeVerify || provider.req.Context.Sections[1].Body == "" || !strings.Contains(provider.req.Prompt, "Mode: verify") {
 		t.Fatalf("expected verify mode after open blockers: out=%+v prompt=%s", out, provider.req.Prompt)
+	}
+	if strings.Index(provider.req.Prompt, "\n## Known Findings To Verify\n") >= strings.Index(provider.req.Prompt, "\n## Source Spec Markdown\n") {
+		t.Fatal("original failures must precede the proposed solution")
 	}
 	for _, want := range []string{"## Known Findings To Verify", "f1 [high]: bug", "Validation: rerun the test"} {
 		if !strings.Contains(provider.req.Prompt, want) {

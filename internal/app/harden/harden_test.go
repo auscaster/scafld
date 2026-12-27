@@ -27,10 +27,18 @@ func TestHardenPacketUsesCanonicalSourceWithoutSpecProjections(t *testing.T) {
 		Model:    model,
 		Path:     "task.md",
 		Markdown: []byte("# Task\n\nCANONICAL_SPEC_SENTINEL\n"),
-	}, contract, reviewcontext.Section{}, nil)
+	}, contract, providerHardenOutputSection(), []string{"."})
 	rendered, err := reviewcontext.RenderMarkdownStrict(packet, reviewcontext.Options{RequiredMaxBytes: 64 * 1024})
 	if err != nil {
 		t.Fatal(err)
+	}
+	last := -1
+	for _, heading := range []string{"Provider Instruction", "Harden Contract", "Evidence Roots", "Source Spec Markdown", "Provider Harden Output Contract"} {
+		pos := strings.Index(rendered, "\n## "+heading+"\n")
+		if pos <= last {
+			t.Fatalf("missing or misplaced %s", heading)
+		}
+		last = pos
 	}
 	for _, forbidden := range []string{
 		"## Derived Draft Task Contract",
