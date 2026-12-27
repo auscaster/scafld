@@ -1496,7 +1496,7 @@ func TestLargeBaselineDoesNotCrowdOutDecisionEvidence(t *testing.T) {
 	prompt := provider.req.Prompt
 	last := -1
 	for _, part := range []string{
-		"\n## Provider Instruction\n", "\n## Review Request\n", "\n## Review Contract\n",
+		"\n## Provider Instruction\n", "Mode: discover", "Acceptance Evidence section", "\n## Review Request\n", "\n## Review Contract\n",
 		"\n## Source Spec Markdown\n", "\n## Task Changes Since Approval Baseline\n", "api/handler.go",
 		"\n## Acceptance Evidence\n", "proof-sentinel", "\n## Workspace Baseline Before Review\n",
 		"[truncated:", "\n## Review Output Contract\n",
