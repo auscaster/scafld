@@ -23,6 +23,8 @@ func TestProviderInstructionChallengesRightToExistWithoutFiller(t *testing.T) {
 		"Per-surface implementation correctness belongs to build evidence and review",
 		"right to exist",
 		"what fails without the change",
+		"An optional test gap alone",
+		"explicitly required",
 		"Do not pad the dossier",
 		"weak or speculative observations",
 	} {
