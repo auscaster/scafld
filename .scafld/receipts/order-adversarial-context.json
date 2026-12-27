@@ -1,0 +1,91 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "order-adversarial-context",
+    "session_id": "order-adversarial-context",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "fbd145cf14cec83af06a9d856d9c25658231648a",
+    "base_commit": "fbd145cf14cec83af06a9d856d9c25658231648a",
+    "head_commit": "aa2a892b702def457de92cfcbc2f158b9db9ab88",
+    "scope": [
+      "internal/app/harden/context.go",
+      "internal/app/harden/harden_test.go",
+      "internal/app/review/context.go",
+      "internal/app/review/review_test.go"
+    ],
+    "tree_sha": "a52a655988bfa60344bb18a21dd7a186c789c6be",
+    "file_digests": {
+      "internal/app/harden/context.go": "05a53c747d14cc86559bcf163e84408789da596389887b2129b48b349029abc2",
+      "internal/app/harden/harden_test.go": "0ae5ba792c6f00a727bc62c27ee2255c3d057b110197070f0b9e825bedbcbc24",
+      "internal/app/review/context.go": "07e966f6a17ca3138b5702a316e7b20228a38d313bb3a2f256ebbd29178a3b3b",
+      "internal/app/review/review_test.go": "c3e5bdd34c28b6a586f4a5aa38083935e34082fb5c64a50206cdc41e0d069b8e"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/context.go",
+        "sha256": "05a53c747d14cc86559bcf163e84408789da596389887b2129b48b349029abc2"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/harden_test.go",
+        "sha256": "0ae5ba792c6f00a727bc62c27ee2255c3d057b110197070f0b9e825bedbcbc24"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/context.go",
+        "sha256": "07e966f6a17ca3138b5702a316e7b20228a38d313bb3a2f256ebbd29178a3b3b"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/review_test.go",
+        "sha256": "c3e5bdd34c28b6a586f4a5aa38083935e34082fb5c64a50206cdc41e0d069b8e"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "order-adversarial-context"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "ed7b11aee64e579f2a36dc2af7d3d761b53d2b787c46244c0f820fd6a160cf26",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/app/harden ./internal/app/review ./internal/core/reviewcontext ./internal/adapters/cli/harden ./internal/adapters/cli/review ./internal/adapters/providers",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "88daa8b1f286deea8da72e582519f3eab5bd8438d3d6adba551377e049508a84"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "internal/app/harden/context.go",
+        "internal/app/harden/harden_test.go",
+        "internal/app/review/context.go",
+        "internal/app/review/review_test.go"
+      ]
+    },
+    "ledger_head": "3211b286c51be9dedfe445243d8328c8bd2429da6612d15bb23aeb31d812b984",
+    "minted_at": "2026-12-27T01:55:25Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "cIVlvijg6LMaJysNYIQQqnSt/qo6UrqqLhs5bM11YhSroETNPXTpHfUoIqVp4nsiRUOhBgbl+Vr90Uu4afG3Dg=="
+  }
+}
