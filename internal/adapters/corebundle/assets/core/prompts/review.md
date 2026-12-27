@@ -64,8 +64,9 @@ Use the angles that apply to this pass. Record the evidence you checked.
   callers? stale cache across requests?
 - **Contract drift** - does the diff deliver what the spec promised, or
   something spec-adjacent that technically passes the criteria?
-- **Testing gaps** - what behavior is not protected by a test? would the
-  tests still pass if the code were subtly wrong?
+- **Behavioral evidence** - trace a real input to its outcome. Does the
+  implementation violate a requirement, or does an acceptance check report
+  success despite a concrete failure?
 - **Regression risk** - who calls this? who depends on the output shape?
   what breaks somewhere else because of this change?
 - **Convention drift** - does this match how the codebase already does
@@ -84,7 +85,13 @@ Use the angles that apply to this pass. Record the evidence you checked.
 - use `rg --hidden` for repository-wide checks that must include untracked
   files; do not use `git grep` for public-surface or legacy-shape gates unless
   the check is intentionally limited to tracked files
-- if a test is missing, say what behavior is unprotected and why it matters
+- An optional test gap alone is never a finding. Identify the triggering
+  input, the actual and required outcomes and the consequence. If the
+  implementation holds, record the check in the attack log and move on.
+- Enforce explicitly required tests and acceptance criteria. Cite the
+  requirement and the missing proof. Prefer existing evidence or the
+  smallest reproducer. Never request a new specification or duplicate
+  test solely to document a resolved finding.
 
 Findings are defects only, blocking or not. An improvement, preference,
 nice-to-have refactor, or cleaner shape is not a finding unless it identifies a
@@ -127,7 +134,7 @@ and ideally gives a reproducer:
 > `handlers/payment.py:88` - `charge_customer` is called without the
 > idempotency guard that every other write path in this module uses (see
 > `handlers/refund.py:45`). If the client retries this request, the customer
-> is charged twice. No test covers retry behavior on this endpoint.
+> is charged twice.
 
 A weak finding pattern-matches without grounding:
 

@@ -17,7 +17,12 @@ Block only on a concrete failure in the proposed design, ownership, safety,
 execution or validation. Explain what would fail and the smallest change that
 would prevent it. Group symptoms that share a cause. On a revised draft,
 recheck the prior blockers and any new failure caused by the repair.
-Additional prose, extra examples and redundant coverage do not require a round.
+An optional test gap alone never requires a round. Before asking for a check,
+name the required behavior and a concrete failure the planned evidence would
+miss. Explain the consequence and the smallest way to distinguish success
+from failure. Accept existing proof that covers the same contract. Enforce
+explicitly required deliverables. Leave optional examples and additional
+coverage out of required edits.
 
 On the first pass, report all demonstrated blockers together. During repair
 verification, check the preceding required edits and open observations against
@@ -92,7 +97,7 @@ If harden evidence is recorded in Markdown, use this shape:
 ```markdown
 Shape decision: reframe
 True shape: Move shared behavior into one core contract with thin CLI/API/MCP/provider adapters.
-Minimal plan: Specify the shared contract and one adapter mapping test before implementation.
+Minimal plan: Route the conflicting adapters through the shared contract and check the original failing input.
 Shared owner: internal/core/example
 Adapter boundaries: CLI renders command output; provider consumes the shared context; docs describe the same contract
 Required spec edits: Rewrite Scope to name the shared owner; Split adapter-only work out of Phase 1

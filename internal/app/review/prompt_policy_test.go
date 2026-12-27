@@ -19,6 +19,8 @@ func TestReviewPromptPolicyCarriesShapeAndFindingDiscipline(t *testing.T) {
 	mustContain(t, reviewRequestBody(corereview.ModeDiscover, false, 4, 3, "standard", ""), "Max findings: 4", "Finding budget: this is a ceiling", "Group related evidence by root cause", "Minimum attack angles: 3", "record skipped angles instead of inventing findings")
 	mustContain(t, providerInstructionBody(), "final-shape drift", "task-scoped product edges conflict", "return a finding", "suggested_fix", "Drop weak or speculative claims", "false positives")
 	mustContain(t, reviewOutputContractSection().Body, "Completion-blocking findings require `location`, `evidence`, `impact`, `suggested_fix`, and `validation`", "Final-shape drift findings are repair packets", "tell the executor exactly what to clean up")
+	mustContain(t, providerInstructionBody(), "An optional test gap alone", "explicitly required")
+	mustContain(t, string(embedded), "An optional test gap alone", "concrete failure")
 	mustContain(t, string(embedded), "**Final product shape**", "Final-shape drift is a defect when verified", "return that as a finding for the executor to repair", "`findings[].suggested_fix`")
 }
 

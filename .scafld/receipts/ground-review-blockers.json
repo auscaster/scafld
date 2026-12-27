@@ -1,0 +1,107 @@
+{
+  "body": {
+    "schema_version": 1,
+    "task_id": "ground-review-blockers",
+    "session_id": "ground-review-blockers",
+    "verdict": "pass",
+    "snapshot_mode": "base_delta",
+    "base_ref": "f5d7a3b60d2d0545dfecc9384615513ad9094a16",
+    "base_commit": "f5d7a3b60d2d0545dfecc9384615513ad9094a16",
+    "head_commit": "53f097453c0c9f268e09b614e86e5b890228c511",
+    "scope": [
+      "internal/adapters/corebundle/assets/core/prompts/harden.md",
+      "internal/adapters/corebundle/assets/core/prompts/review.md",
+      "internal/app/harden/context.go",
+      "internal/app/harden/prompt_policy_test.go",
+      "internal/app/review/context.go",
+      "internal/app/review/prompt_policy_test.go"
+    ],
+    "tree_sha": "9048a5fec5a1bea1212d3d59fc7251a75d959a82",
+    "file_digests": {
+      "internal/adapters/corebundle/assets/core/prompts/harden.md": "07f56324ca7a99feef08bb5496e6a54e6e896d9be08ed86609e41c6e2fc91e7c",
+      "internal/adapters/corebundle/assets/core/prompts/review.md": "8cb796bf86b947098d1a4bb0fee56854f5ed5280a5580f368a6e2ea8905a7d7c",
+      "internal/app/harden/context.go": "96aee3c8ce9bac1fbdddddeafb1c30e12f57fefa9da95621138f576b88772e2a",
+      "internal/app/harden/prompt_policy_test.go": "a6a6f2bb5d440edbc70fff97ae260b30c90e147002499829d4093e8ee56b927c",
+      "internal/app/review/context.go": "4ce8a235da9be244b82c91b4617a033edfcefd55a22954cdf06e454535d4bd46",
+      "internal/app/review/prompt_policy_test.go": "7519397df1ccf65e5d18ca8b110eb581eed36a1a206ba4574e5369b27616fb0c"
+    },
+    "ignored_unreviewed": [],
+    "reviewed_context_provenance": [
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/corebundle/assets/core/prompts/harden.md",
+        "sha256": "07f56324ca7a99feef08bb5496e6a54e6e896d9be08ed86609e41c6e2fc91e7c"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/adapters/corebundle/assets/core/prompts/review.md",
+        "sha256": "8cb796bf86b947098d1a4bb0fee56854f5ed5280a5580f368a6e2ea8905a7d7c"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/context.go",
+        "sha256": "96aee3c8ce9bac1fbdddddeafb1c30e12f57fefa9da95621138f576b88772e2a"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/harden/prompt_policy_test.go",
+        "sha256": "a6a6f2bb5d440edbc70fff97ae260b30c90e147002499829d4093e8ee56b927c"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/context.go",
+        "sha256": "4ce8a235da9be244b82c91b4617a033edfcefd55a22954cdf06e454535d4bd46"
+      },
+      {
+        "kind": "evidence_file",
+        "path": "internal/app/review/prompt_policy_test.go",
+        "sha256": "7519397df1ccf65e5d18ca8b110eb581eed36a1a206ba4574e5369b27616fb0c"
+      }
+    ],
+    "reviewer": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "host_under_review": {
+      "agent": "codex",
+      "session_id": "ground-review-blockers"
+    },
+    "independence": {
+      "level": "isolation_only",
+      "distinct": false,
+      "downgraded": "same_vendor",
+      "reason": "isolation_only: reviewer \"codex\" matches host \"codex\"; the review is isolated but same-vendor, so correlated blind spots remain possible"
+    },
+    "spec_fingerprint": "9a70728297a7270fca52004be49af1a028a58facdeee9250a7fd0b71ad345f4c",
+    "acceptance_declared": true,
+    "acceptance": [
+      {
+        "id": "ac1",
+        "command": "go test ./internal/app/harden ./internal/app/review ./internal/adapters/cli/harden ./internal/adapters/cli/review ./internal/adapters/corebundle",
+        "expected_kind": "exit_code_zero",
+        "status": "pass",
+        "reason": "exit code was 0",
+        "output_sha256": "9ce27cf08b99990b0d8263f2b240d69c03e7f0654dca5d2f01b98a2240dc6e75"
+      }
+    ],
+    "open_blockers": [],
+    "mutation_guard": {
+      "status": "clean",
+      "scope": [
+        "internal/adapters/corebundle/assets/core/prompts/harden.md",
+        "internal/adapters/corebundle/assets/core/prompts/review.md",
+        "internal/app/harden/context.go",
+        "internal/app/harden/prompt_policy_test.go",
+        "internal/app/review/context.go",
+        "internal/app/review/prompt_policy_test.go"
+      ]
+    },
+    "ledger_head": "50e5f39313785ef3122e96e13f4affb31092a2bc9f4d071ce52b71b944d9a347",
+    "minted_at": "2026-12-27T01:09:12Z"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "ed25519:RGGe6gUQpsB6KGu0VcnMxGUL5IA1I1VDSKi3ecCzYOU",
+    "sig": "7I9vOZDHM4URLgGGp0J+w4O2CKStYMmfkja6jyt6GqrQOJ03gFSvzyT6CYFDE/UuUwdcz9wlTLqBWbMAe8g+DA=="
+  }
+}
